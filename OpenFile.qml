@@ -42,6 +42,10 @@ Item {
   property string lectureGenre: ""
   readonly property bool videoEnLecture: genreSelection === "video" && lecteur.item !== null && lecteur.item.enLecture
   readonly property bool audioEnLecture: genreSelection === "audio" && lecteur.item !== null && lecteur.item.enLecture
+  // Menu d'actions (Alt+Entrée) sur le fichier sélectionné.
+  property bool menuOuvert: false
+  property int menuIndex: 0
+  readonly property var actionsSelection: Recherche.actions(genreSelection)
 
   property color background: Commons.Color.menu.background
   property color foreground: Commons.Color.menu.text
@@ -137,9 +141,32 @@ Item {
     Quickshell.execDetached(["bash", root.script, "--reveal", chemin])
   }
 
-  onCheminSelectionChanged: demanderApercu()
+  // Ouvre le menu d'actions sur le fichier sélectionné.
+  function ouvrirMenu() {
+    if (!root.cheminSelection) return
+    root.menuIndex = 0
+    root.menuOuvert = true
+  }
+
+  // Copie le chemin, ou confie le fichier à l'agent IA par défaut avec la consigne de l'action.
+  function executerAction(id) {
+    var chemin = root.cheminSelection
+    if (!chemin || !id) return
+    root.dismiss()
+    if (id === "copier") Quickshell.execDetached(["bash", root.script, "--copy", chemin])
+    else Quickshell.execDetached(["bash", root.script, "--ask", chemin, strings.t("prompt." + id)])
+  }
+
+  // Le menu porte sur un fichier : il se ferme dès que la sélection change.
+  onCheminSelectionChanged: {
+    root.menuOuvert = false
+    demanderApercu()
+  }
   // Le panneau reste chargé une fois fermé : la lecture ne doit pas continuer derrière.
-  onOpenedChanged: if (!opened) demanderApercu()
+  onOpenedChanged: if (!opened) {
+    root.menuOuvert = false
+    demanderApercu()
+  }
 
   // L'aperçu suit la sélection avec un court délai : parcourir la liste au clavier ne lance
   // pas une miniature par ligne traversée.
@@ -274,6 +301,26 @@ Item {
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
+          // Menu ouvert : il garde toutes les touches pour lui.
+          if (root.menuOuvert) {
+            var n = root.actionsSelection.length
+            if (event.key === Qt.Key_Escape) root.menuOuvert = false
+            else if (event.key === Qt.Key_Up) root.menuIndex = (root.menuIndex - 1 + n) % n
+            else if (event.key === Qt.Key_Down) root.menuIndex = (root.menuIndex + 1) % n
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.executerAction(root.actionsSelection[root.menuIndex])
+            event.accepted = true
+            return
+          }
+          if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier)) {
+            root.ouvrirMenu()
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
+            root.executerAction("copier")
+            event.accepted = true
+            return
+          }
           if (event.key === Qt.Key_Escape) {
             if (root.filterText) root.setFilter("")
             else root.dismiss()
@@ -437,6 +484,68 @@ Item {
             height: parent.height
             visible: root.selection !== null
 
+            // Menu d'actions, par-dessus l'aperçu.
+            Rectangle {
+              id: menuActions
+              anchors.fill: parent
+              z: 10
+              visible: root.menuOuvert
+              radius: root.cornerRadius
+              color: root.background
+
+              MouseArea { anchors.fill: parent; onClicked: root.menuOuvert = false }
+
+              Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(4)
+
+                Texte {
+                  width: parent.width
+                  bottomPadding: root.contentSpacing
+                  text: root.selection ? root.selection.nom : ""
+                  font.pixelSize: Style.font.title
+                  horizontalAlignment: Text.AlignHCenter
+                }
+
+                Repeater {
+                  model: root.actionsSelection
+
+                  delegate: Rectangle {
+                    id: ligneAction
+                    required property int index
+                    required property string modelData
+                    readonly property bool active: index === root.menuIndex
+
+                    width: parent.width
+                    height: Style.font.title + Style.spacing.controlPaddingY * 2
+                    radius: root.cornerRadius
+                    color: active ? root.selectedBackground : "transparent"
+
+                    Texte {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.spacing.md
+                      anchors.rightMargin: Style.spacing.md
+                      verticalAlignment: Text.AlignVCenter
+                      text: strings.t("action." + ligneAction.modelData)
+                      color: ligneAction.active ? root.selectedText : root.foreground
+                      font.pixelSize: Style.font.title
+                      elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onPositionChanged: root.menuIndex = ligneAction.index
+                      onClicked: root.executerAction(ligneAction.modelData)
+                    }
+                  }
+                }
+              }
+            }
+
             Column {
               id: details
               anchors.left: parent.left
@@ -472,8 +581,8 @@ Item {
               Texte {
                 id: raccourcis
                 readonly property var liste: Recherche.seLit(root.genreSelection)
-                  ? [strings.t("hint.open"), strings.t("hint.reveal"), strings.t("hint.play")]
-                  : [strings.t("hint.open"), strings.t("hint.reveal")]
+                  ? [strings.t("hint.open"), strings.t("hint.reveal"), strings.t("hint.actions"), strings.t("hint.play")]
+                  : [strings.t("hint.open"), strings.t("hint.reveal"), strings.t("hint.actions")]
 
                 width: parent.width
                 topPadding: Style.space(6)
