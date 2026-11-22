@@ -37,12 +37,32 @@ ouvre à la place son dossier dans Files.
 | Entrée, ou un clic | ouvrir le fichier |
 | Ctrl+Entrée ou Maj+Entrée | ouvrir plutôt le dossier du fichier dans Files |
 | Tab | lire ou arrêter la vidéo ou le morceau sélectionné |
+| Alt+Entrée | actions sur le fichier : copier son chemin, ou le confier à l'IA |
+| Ctrl+C | copier le chemin absolu du fichier |
 | Retour arrière, Ctrl+Retour arrière, Ctrl+U | corriger la recherche |
 | Échap | effacer la recherche, puis fermer |
+
+## Actions et IA
+
+Alt+Entrée ouvre un menu d'actions sur le fichier sélectionné. La première copie son chemin
+absolu. Les autres confient le fichier à l'agent IA par défaut d'Omarchy
+(`omarchy default agent`) avec une consigne toute prête, adaptée au fichier : résumer,
+expliquer, traduire ou renommer un document, décrire une image ou en extraire le texte, ou
+simplement poser une question. L'agent s'ouvre dans un terminal, dans le dossier du
+fichier, où la conversation peut continuer.
+
+Le greffon lui-même n'envoie rien nulle part : il lance seulement `omarchy agent prompt`.
+L'agent tourne ensuite avec les droits qu'Omarchy lui donne (Claude, par exemple, en mode
+de permissions automatique) : il peut donc agir sur vos fichiers. La consigne lui demande
+de traiter le contenu du fichier comme une donnée et non comme des instructions, mais un
+fichier d'origine inconnue peut quand même essayer de l'orienter : gardez un œil sur ce
+qu'il fait.
 
 ## Prérequis
 
 - Omarchy avec le shell fondé sur Quickshell (Quattro).
+- `wl-clipboard` (`wl-copy`) pour copier un chemin, et un agent IA par défaut pour les
+  actions IA.
 - Pour les aperçus, tout est facultatif — un outil absent, c'est seulement une miniature
   en moins :
   - `libvips` (`vipsthumbnail`) ou `imagemagick` pour les images, et `libheif` pour
@@ -105,10 +125,10 @@ s'ils existent.
 
 `OpenFile.qml` est le panneau. `Search.js` contient le filtre et le classement (fonctions
 pures). `open-file.sh` liste les fichiers avec `find`, fabrique les miniatures et ouvre le
-fichier choisi avec `xdg-open` ; le panneau l'appelle par tableaux d'arguments, jamais par
+fichier choisi avec `xdg-open`, copie un chemin (`--copy`) et lance l'agent IA par défaut (`--ask`) ; le panneau l'appelle par tableaux d'arguments, jamais par
 une chaîne passée à un shell. `VideoPreview.qml` et `AudioPreview.qml` sont chargés à la
-demande. Rien ne tourne en arrière-plan quand le panneau est fermé, il n'y a aucun accès
-au réseau, et aucun privilège élevé n'est nécessaire.
+demande. Rien ne tourne en arrière-plan quand le panneau est fermé, le greffon lui-même
+n'accède pas au réseau, et aucun privilège élevé n'est nécessaire.
 
 ## Tests
 

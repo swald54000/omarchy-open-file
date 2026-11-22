@@ -35,12 +35,29 @@ file opens in its default application. Ctrl+Enter opens its folder in Files inst
 | Enter, or a click | open the file |
 | Ctrl+Enter or Shift+Enter | open the file's folder in Files instead |
 | Tab | play or stop the selected video or audio file |
+| Alt+Enter | actions on the file: copy its path, or hand it to the AI |
+| Ctrl+C | copy the file's absolute path |
 | Backspace, Ctrl+Backspace, Ctrl+U | edit the search |
 | Escape | clear the search, then close |
+
+## Actions and AI
+
+Alt+Enter opens a menu of actions on the selected file. The first one copies its absolute
+path. The others hand the file to Omarchy's default AI agent (`omarchy default agent`) with
+a ready-made instruction suited to the file: summarize, explain, translate or rename a
+document, describe an image or extract its text, or simply ask a question. The agent opens
+in a terminal, in the file's folder, where the conversation can go on.
+
+The plugin itself sends nothing anywhere: it only starts `omarchy agent prompt`. The agent
+then runs with the permissions Omarchy gives it (Claude, for instance, in automatic
+permission mode), so it may act on your files. The instruction tells it to treat the
+file's content as data rather than instructions, but a file from an unknown source may
+still try to steer it: keep an eye on what it does.
 
 ## Requirements
 
 - Omarchy with the Quickshell-based shell (Quattro).
+- `wl-clipboard` (`wl-copy`) to copy a path, and a default AI agent for the AI actions.
 - For previews, all optional — a missing tool only means a missing thumbnail:
   - `libvips` (`vipsthumbnail`) or `imagemagick` for images, plus `libheif` for HEIC/AVIF
     (JPEG XL needs `imagemagick`);
@@ -101,9 +118,9 @@ you created them.
 
 `OpenFile.qml` is the overlay. `Search.js` holds the filter and ranking (pure functions).
 `open-file.sh` lists the files with `find`, builds thumbnails and opens the chosen file
-with `xdg-open`; the panel calls it with argument arrays, never through a shell string.
+with `xdg-open`, copies a path (`--copy`) and starts the default AI agent (`--ask`); the panel calls it with argument arrays, never through a shell string.
 `VideoPreview.qml` and `AudioPreview.qml` are loaded on demand. Nothing runs in the
-background while the panel is closed, there is no network access, and no elevated
+background while the panel is closed, the plugin itself makes no network access, and no elevated
 privileges are needed.
 
 ## Tests
