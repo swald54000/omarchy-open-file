@@ -179,7 +179,8 @@ fi
 FAUX
 chmod +x "$faux/omarchy"
 PATH="$faux:$PATH" "$script" --ask "$maison/Documents/trois octets.txt" "Résume ce fichier." >/dev/null 2>&1
-verifier "ask : lancé dans le dossier du fichier" test "$(sed -n 1p "$faux/omarchy.log")" = "$maison/Documents"
+verifier "ask : lancé dans le dossier neutre du greffon, pas celui du fichier" test "$(sed -n 1p "$faux/omarchy.log")" = "$XDG_CACHE_HOME/swald.files/agent"
+verifier "ask : dossier neutre fermé aux autres utilisateurs" test "$(stat -c %a "$XDG_CACHE_HOME/swald.files/agent")" = 700
 verifier "ask : arguments agent prompt" test "$(sed -n 2,3p "$faux/omarchy.log" | paste -sd' ')" = "agent prompt"
 verifier "ask : consigne et chemin dans le texte" grep -qF "Résume ce fichier." "$faux/omarchy.log"
 verifier "ask : chemin absolu dans le texte" grep -qF "$maison/Documents/trois octets.txt" "$faux/omarchy.log"

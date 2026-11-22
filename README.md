@@ -46,13 +46,19 @@ Alt+Enter opens a menu of actions on the selected file. The first one copies its
 path. The others hand the file to Omarchy's default AI agent (`omarchy default agent`) with
 a ready-made instruction suited to the file: summarize, explain, translate or rename a
 document, describe an image or extract its text, or simply ask a question. The agent opens
-in a terminal, in the file's folder, where the conversation can go on.
+in a terminal, where the conversation can go on.
 
 The plugin itself sends nothing anywhere: it only starts `omarchy agent prompt`. The agent
 then runs with the permissions Omarchy gives it (Claude, for instance, in automatic
 permission mode), so it may act on your files. The instruction tells it to treat the
 file's content as data rather than instructions, but a file from an unknown source may
-still try to steer it: keep an eye on what it does.
+still try to steer it: keep an eye on what it does. Two safeguards narrow that risk:
+
+- the agent starts in an empty folder of the plugin's own (`~/.cache/swald.files/agent`),
+  never in the file's folder, which may hold another agent's configuration (`CLAUDE.md`,
+  `AGENTS.md`, `.claude/settings.json` and its automatic commands…);
+- an AI action on a file from your downloads folder (as `xdg-user-dir DOWNLOAD` names it,
+  subfolders included) asks for confirmation first. Copying a path never does.
 
 ## Requirements
 

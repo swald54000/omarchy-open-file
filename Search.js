@@ -119,3 +119,21 @@ function actions(nomGenre) {
   if (nomGenre === "video" || nomGenre === "audio") return ["copier", "renommer", "question"]
   return ["copier", "resumer", "expliquer", "traduire", "renommer", "question"]
 }
+
+// Dossier de téléchargements noté « ~/… », d'après la réponse de xdg-user-dir. Une réponse
+// vide, le dossier personnel lui-même ou un dossier hors du dossier personnel ramènent à
+// ~/Downloads : sinon tout ou rien ne demanderait confirmation.
+function telechargements(reponse, maison) {
+  var chemin = String(reponse || "").replace(/\n+$/, "").replace(/\/+$/, "")
+  var racine = String(maison || "").replace(/\/+$/, "")
+  if (!racine || chemin.indexOf(racine + "/") !== 0) return "~/Downloads"
+  return "~" + chemin.slice(racine.length)
+}
+
+// Une action IA sur un fichier venu des téléchargements (ou d'un de leurs sous-dossiers)
+// demande confirmation : son contenu vient d'ailleurs et peut chercher à orienter l'agent.
+function aConfirmer(dossier, dossierTelechargements) {
+  var t = String(dossierTelechargements || "")
+  if (t === "" || t === "~") return false
+  return dossier === t || String(dossier).indexOf(t + "/") === 0
+}

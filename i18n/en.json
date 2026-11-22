@@ -27,5 +27,8 @@
   "prompt.decrire": "Describe this image.",
   "prompt.texte": "Extract the text from this image.",
   "prompt.question": "I have a question about this file: read it, then wait for my question.",
+  "confirm.title": "This file comes from your downloads.",
+  "confirm.body": "Its content may try to give orders to the AI, which acts with its own permissions.",
+  "confirm.keys": "Enter: continue · Esc: back",
   "size.units": "B,kB,MB,GB,TB"
 }

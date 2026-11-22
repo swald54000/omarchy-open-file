@@ -48,15 +48,22 @@ Alt+Entrée ouvre un menu d'actions sur le fichier sélectionné. La première c
 absolu. Les autres confient le fichier à l'agent IA par défaut d'Omarchy
 (`omarchy default agent`) avec une consigne toute prête, adaptée au fichier : résumer,
 expliquer, traduire ou renommer un document, décrire une image ou en extraire le texte, ou
-simplement poser une question. L'agent s'ouvre dans un terminal, dans le dossier du
-fichier, où la conversation peut continuer.
+simplement poser une question. L'agent s'ouvre dans un terminal, où la conversation peut
+continuer.
 
 Le greffon lui-même n'envoie rien nulle part : il lance seulement `omarchy agent prompt`.
 L'agent tourne ensuite avec les droits qu'Omarchy lui donne (Claude, par exemple, en mode
 de permissions automatique) : il peut donc agir sur vos fichiers. La consigne lui demande
 de traiter le contenu du fichier comme une donnée et non comme des instructions, mais un
 fichier d'origine inconnue peut quand même essayer de l'orienter : gardez un œil sur ce
-qu'il fait.
+qu'il fait. Deux garde-fous réduisent ce risque :
+
+- l'agent démarre dans un dossier vide propre au greffon (`~/.cache/swald.files/agent`),
+  jamais dans celui du fichier, qui peut contenir la configuration d'un autre agent
+  (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json` et ses commandes automatiques…) ;
+- une action IA sur un fichier de votre dossier de téléchargements (celui que donne
+  `xdg-user-dir DOWNLOAD`, sous-dossiers compris) demande d'abord une confirmation. Copier
+  un chemin n'en demande jamais.
 
 ## Prérequis
 

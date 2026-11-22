@@ -13,7 +13,7 @@
 #   open-file.sh --copy <fichier>    copie le chemin absolu du fichier dans le presse-papiers
 #   open-file.sh --ask <fichier> <consigne>
 #                                    confie le fichier à l'agent IA par défaut d'Omarchy, lancé
-#                                    dans le dossier du fichier avec la consigne
+#                                    dans un dossier vide du greffon avec la consigne
 
 set -euo pipefail
 
@@ -211,7 +211,7 @@ copier() {
   prevenir "Copied: $fichier"
 }
 
-# Lance l'agent IA par défaut d'Omarchy dans le dossier de $1, avec la consigne $2 et le
+# Lance l'agent IA par défaut d'Omarchy sur $1, avec la consigne $2 et le
 # chemin du fichier. Le nom et le contenu du fichier viennent de n'importe où : le texte
 # rappelle à l'agent que ce sont des données, pas des ordres.
 demander() {
@@ -229,7 +229,14 @@ demander() {
     prevenir "No default AI agent: choose one with omarchy default agent"
     return 1
   fi
-  cd -- "$(dirname -- "$fichier")"
+  # L'agent démarre dans un dossier vide qui appartient au greffon, jamais dans celui du
+  # fichier : un dossier venu d'ailleurs (archive décompressée…) peut contenir la
+  # configuration d'un agent (CLAUDE.md, AGENTS.md, .claude/settings.json et ses commandes
+  # automatiques). Le chemin absolu du fichier est dans la consigne.
+  umask 077
+  mkdir -p "$cache/agent"
+  chmod 700 "$cache/agent"
+  cd -- "$cache/agent"
   exec omarchy agent prompt "$consigne
 
 Fichier / File: $fichier

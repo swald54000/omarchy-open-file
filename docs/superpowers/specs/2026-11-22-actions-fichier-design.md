@@ -19,8 +19,13 @@ qui devine).
     Poser une question ;
   - image : Décrire l'image, Extraire le texte, Proposer un meilleur nom, Poser une question ;
   - vidéo / audio : Proposer un meilleur nom, Poser une question.
-- Une action IA ferme le panneau et lance l'agent par défaut (`omarchy agent prompt`) dans le
-  dossier du fichier, avec la consigne et le chemin absolu déjà remplis.
+- Une action IA ferme le panneau et lance l'agent par défaut (`omarchy agent prompt`) dans un
+  dossier vide du greffon (`~/.cache/swald.files/agent`), avec la consigne et le chemin
+  absolu déjà remplis. (Révisé le 2026-11-22 : démarrer dans le dossier du fichier exposait
+  l'agent à une configuration déposée par un tiers.)
+- Une action IA sur un fichier du dossier de téléchargements (`xdg-user-dir DOWNLOAD`,
+  sous-dossiers compris) demande une confirmation dans le menu (Entrée / Échap). Ajouté le
+  2026-11-22 à la demande de Sébastien.
 - Consignes traduites (i18n fr/en), comme le reste du panneau.
 
 ## Non-objectifs

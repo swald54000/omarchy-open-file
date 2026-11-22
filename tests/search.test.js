@@ -135,3 +135,36 @@ test('actions : genre inconnu', () => {
 test('actions : copier toujours en premier', () => {
   for (const g of ['image', 'pdf', 'video', 'audio', 'autre']) assert.equal(R.actions(g)[0], 'copier')
 })
+
+test('aConfirmer : fichier du dossier de téléchargements', () => {
+  assert.equal(R.aConfirmer('~/Downloads', '~/Downloads'), true)
+})
+
+test('aConfirmer : sous-dossier des téléchargements', () => {
+  assert.equal(R.aConfirmer('~/Downloads/archive/docs', '~/Downloads'), true)
+})
+
+test('aConfirmer : dossier au nom voisin non concerné', () => {
+  assert.equal(R.aConfirmer('~/Downloads-anciens', '~/Downloads'), false)
+  assert.equal(R.aConfirmer('~/Documents', '~/Downloads'), false)
+})
+
+test('aConfirmer : dossier de téléchargements traduit', () => {
+  assert.equal(R.aConfirmer('~/Téléchargements', '~/Téléchargements'), true)
+})
+
+test('aConfirmer : téléchargements inconnus ou égaux au dossier personnel → rien', () => {
+  assert.equal(R.aConfirmer('~/Documents', ''), false)
+  assert.equal(R.aConfirmer('~/Documents', '~'), false)
+})
+
+test('telechargements : chemin absolu ramené à ~/…', () => {
+  assert.equal(R.telechargements('/maison/moi/Downloads\n', '/maison/moi'), '~/Downloads')
+  assert.equal(R.telechargements('/maison/moi/Téléchargements', '/maison/moi'), '~/Téléchargements')
+})
+
+test('telechargements : réponse vide, dossier personnel ou hors du dossier personnel → ~/Downloads', () => {
+  assert.equal(R.telechargements('', '/maison/moi'), '~/Downloads')
+  assert.equal(R.telechargements('/maison/moi\n', '/maison/moi'), '~/Downloads')
+  assert.equal(R.telechargements('/mnt/dl', '/maison/moi'), '~/Downloads')
+})

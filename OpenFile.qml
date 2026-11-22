@@ -46,6 +46,10 @@ Item {
   property bool menuOuvert: false
   property int menuIndex: 0
   readonly property var actionsSelection: Recherche.actions(genreSelection)
+  // Action IA en attente de confirmation (fichier venu des téléchargements), sinon vide.
+  property string confirmationPour: ""
+  // Dossier de téléchargements noté « ~/… », relu à chaque ouverture (xdg-user-dir).
+  property string dossierTelechargements: "~/Downloads"
 
   property color background: Commons.Color.menu.background
   property color foreground: Commons.Color.menu.text
@@ -69,6 +73,7 @@ Item {
     root.selectedIndex = 0
     root.rebuildDisplay()
     lecture.running = true
+    lectureTelechargements.running = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
@@ -145,13 +150,22 @@ Item {
   function ouvrirMenu() {
     if (!root.cheminSelection) return
     root.menuIndex = 0
+    root.confirmationPour = ""
     root.menuOuvert = true
   }
 
   // Copie le chemin, ou confie le fichier à l'agent IA par défaut avec la consigne de l'action.
-  function executerAction(id) {
+  // Une action IA sur un fichier des téléchargements passe d'abord par une confirmation ;
+  // confirme vaut true quand elle vient de cette confirmation.
+  function executerAction(id, confirme) {
     var chemin = root.cheminSelection
     if (!chemin || !id) return
+    if (id !== "copier" && !confirme && Recherche.aConfirmer(root.selection.dossier, root.dossierTelechargements)) {
+      root.confirmationPour = id
+      root.menuOuvert = true
+      return
+    }
+    root.confirmationPour = ""
     root.dismiss()
     if (id === "copier") Quickshell.execDetached(["bash", root.script, "--copy", chemin])
     else Quickshell.execDetached(["bash", root.script, "--ask", chemin, strings.t("prompt." + id)])
@@ -160,11 +174,13 @@ Item {
   // Le menu porte sur un fichier : il se ferme dès que la sélection change.
   onCheminSelectionChanged: {
     root.menuOuvert = false
+    root.confirmationPour = ""
     demanderApercu()
   }
   // Le panneau reste chargé une fois fermé : la lecture ne doit pas continuer derrière.
   onOpenedChanged: if (!opened) {
     root.menuOuvert = false
+    root.confirmationPour = ""
     demanderApercu()
   }
 
@@ -245,6 +261,15 @@ Item {
   }
 
   Process {
+    id: lectureTelechargements
+    command: ["xdg-user-dir", "DOWNLOAD"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.dossierTelechargements = Recherche.telechargements(text, root.maison)
+    }
+  }
+
+  Process {
     id: miniature
     stdout: StdioCollector {
       waitForEnd: true
@@ -302,6 +327,13 @@ Item {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
           // Menu ouvert : il garde toutes les touches pour lui.
+          // Confirmation en attente : Entrée lance l'action, Échap revient au menu.
+          if (root.confirmationPour !== "") {
+            if (event.key === Qt.Key_Escape) root.confirmationPour = ""
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.executerAction(root.confirmationPour, true)
+            event.accepted = true
+            return
+          }
           if (root.menuOuvert) {
             var n = root.actionsSelection.length
             if (event.key === Qt.Key_Escape) root.menuOuvert = false
@@ -493,7 +525,13 @@ Item {
               radius: root.cornerRadius
               color: root.background
 
-              MouseArea { anchors.fill: parent; onClicked: root.menuOuvert = false }
+              MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                  root.confirmationPour = ""
+                  root.menuOuvert = false
+                }
+              }
 
               Column {
                 anchors.left: parent.left
@@ -509,8 +547,40 @@ Item {
                   horizontalAlignment: Text.AlignHCenter
                 }
 
+                // Confirmation : à la place des actions, l'avertissement et les touches.
+                Texte {
+                  width: parent.width
+                  visible: root.confirmationPour !== ""
+                  text: strings.t("confirm.title")
+                  font.pixelSize: Style.font.title
+                  horizontalAlignment: Text.AlignHCenter
+                  elide: Text.ElideNone
+                  wrapMode: Text.WordWrap
+                }
+
+                Texte {
+                  width: parent.width
+                  visible: root.confirmationPour !== ""
+                  text: strings.t("confirm.body")
+                  opacity: 0.8
+                  horizontalAlignment: Text.AlignHCenter
+                  elide: Text.ElideNone
+                  wrapMode: Text.WordWrap
+                }
+
+                Texte {
+                  width: parent.width
+                  visible: root.confirmationPour !== ""
+                  topPadding: root.contentSpacing
+                  text: strings.t("confirm.keys")
+                  opacity: 0.62
+                  horizontalAlignment: Text.AlignHCenter
+                  elide: Text.ElideNone
+                  wrapMode: Text.WordWrap
+                }
+
                 Repeater {
-                  model: root.actionsSelection
+                  model: root.confirmationPour === "" ? root.actionsSelection : []
 
                   delegate: Rectangle {
                     id: ligneAction

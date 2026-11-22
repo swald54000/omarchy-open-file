@@ -27,5 +27,8 @@
   "prompt.decrire": "Décris cette image.",
   "prompt.texte": "Extrais le texte de cette image.",
   "prompt.question": "J'ai une question sur ce fichier : lis-le, puis attends ma question.",
+  "confirm.title": "Ce fichier vient de vos téléchargements.",
+  "confirm.body": "Son contenu peut chercher à donner des ordres à l'IA, qui agit avec ses propres droits.",
+  "confirm.keys": "Entrée : continuer · Échap : retour",
   "size.units": "o,Ko,Mo,Go,To"
 }
