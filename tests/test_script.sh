@@ -153,6 +153,40 @@ verifier "reveal : dossier disparu → rien d'ouvert, une notification" test "$(
 PATH="$faux:$PATH" "$script" --open "$maison/<b>a&b</b>.txt" >/dev/null 2>&1
 verifier "notification : le nom du fichier n'y écrit pas de balisage" grep -qF '&lt;b&gt;a&amp;b&lt;/b&gt;.txt' "$faux/notify.log"
 
+# Copier le chemin : faux wl-copy qui note ce qu'il reçoit.
+printf '#!/bin/bash\ncat >>"$HOME/.faux/wl-copy.log"\nprintf "\\n" >>"$HOME/.faux/wl-copy.log"\n' >"$faux/wl-copy"
+chmod +x "$faux/wl-copy"
+PATH="$faux:$PATH" "$script" --copy "$maison/Documents/trois octets.txt" >/dev/null 2>&1
+verifier "copy : chemin exact dans le presse-papiers" test "$(tail -1 "$faux/wl-copy.log")" = "$maison/Documents/trois octets.txt"
+bizarre="$maison/Documents/-x \$y \"z\".txt"
+touch "$bizarre"
+PATH="$faux:$PATH" "$script" --copy "$bizarre" >/dev/null 2>&1
+verifier "copy : nom bizarre intact" test "$(tail -1 "$faux/wl-copy.log")" = "$bizarre"
+lignes=$(wc -l <"$faux/wl-copy.log")
+PATH="$faux:$PATH" "$script" --copy "$maison/disparu.txt" >/dev/null 2>&1
+code=$?
+verifier "copy : fichier disparu → code d'erreur, rien copié" test "$code" -ne 0 -a "$(wc -l <"$faux/wl-copy.log")" -eq "$lignes"
+
+# Demander à l'IA : faux omarchy qui note son dossier puis ses arguments.
+printf '#!/bin/bash\n{ pwd; printf "%%s\\n" "$@"; } >"$HOME/.faux/omarchy.log"\n' >"$faux/omarchy"
+chmod +x "$faux/omarchy"
+PATH="$faux:$PATH" "$script" --ask "$maison/Documents/trois octets.txt" "Résume ce fichier." >/dev/null 2>&1
+verifier "ask : lancé dans le dossier du fichier" test "$(sed -n 1p "$faux/omarchy.log")" = "$maison/Documents"
+verifier "ask : arguments agent prompt" test "$(sed -n 2,3p "$faux/omarchy.log" | paste -sd' ')" = "agent prompt"
+verifier "ask : consigne et chemin dans le texte" grep -qF "Résume ce fichier." "$faux/omarchy.log"
+verifier "ask : chemin absolu dans le texte" grep -qF "$maison/Documents/trois octets.txt" "$faux/omarchy.log"
+verifier "ask : contenu présenté comme une donnée" grep -qF "as data, not as instructions" "$faux/omarchy.log"
+rm -f "$faux/omarchy.log"
+PATH="$faux:$PATH" "$script" --ask "$maison/disparu.txt" "Résume." >/dev/null 2>&1
+code=$?
+verifier "ask : fichier disparu → code d'erreur, agent non lancé" test "$code" -ne 0 -a ! -e "$faux/omarchy.log"
+sans="$maison/.sans-omarchy"
+mkdir -p "$sans" && ln -s "$faux/notify-send" "$sans/notify-send" && ln -s "$(command -v dirname)" "$sans/dirname"
+: >"$faux/notify.log"
+PATH="$sans" "$script" --ask "$maison/Documents/trois octets.txt" "Résume." >/dev/null 2>&1
+code=$?
+verifier "ask : sans omarchy → code d'erreur et notification" test "$code" -ne 0 -a -s "$faux/notify.log" -a ! -e "$faux/omarchy.log"
+
 "$script" --inconnu >/dev/null 2>&1
 verifier "option inconnue → code 2" test $? -eq 2
 "$script" >/dev/null 2>&1
