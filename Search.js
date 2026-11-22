@@ -111,3 +111,11 @@ function dureeLisible(millisecondes) {
   var deux = function(n) { return (n < 10 ? "0" : "") + n }
   return h > 0 ? h + ":" + deux(m) + ":" + deux(reste) : m + ":" + deux(reste)
 }
+
+// Actions du menu (Alt+Entrée) pour un genre, dans l'ordre d'affichage. Chaque identifiant
+// a son libellé (action.<id>) et, sauf « copier », sa consigne pour l'IA (prompt.<id>).
+function actions(nomGenre) {
+  if (nomGenre === "image") return ["copier", "decrire", "texte", "renommer", "question"]
+  if (nomGenre === "video" || nomGenre === "audio") return ["copier", "renommer", "question"]
+  return ["copier", "resumer", "expliquer", "traduire", "renommer", "question"]
+}

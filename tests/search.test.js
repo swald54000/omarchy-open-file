@@ -111,3 +111,27 @@ test('dureeLisible', () => {
   assert.equal(R.dureeLisible(3723000), '1:02:03')
   assert.equal(R.dureeLisible(-1), '0:00')
 })
+
+const ACTIONS_DOCUMENT = ['copier', 'resumer', 'expliquer', 'traduire', 'renommer', 'question']
+
+test('actions : image', () => {
+  assert.deepEqual(Array.from(R.actions('image')), ['copier', 'decrire', 'texte', 'renommer', 'question'])
+})
+
+test('actions : pdf et autre', () => {
+  assert.deepEqual(Array.from(R.actions('pdf')), ACTIONS_DOCUMENT)
+  assert.deepEqual(Array.from(R.actions('autre')), ACTIONS_DOCUMENT)
+})
+
+test('actions : vidéo et audio', () => {
+  assert.deepEqual(Array.from(R.actions('video')), ['copier', 'renommer', 'question'])
+  assert.deepEqual(Array.from(R.actions('audio')), ['copier', 'renommer', 'question'])
+})
+
+test('actions : genre inconnu', () => {
+  assert.deepEqual(Array.from(R.actions('bizarre')), ACTIONS_DOCUMENT)
+})
+
+test('actions : copier toujours en premier', () => {
+  for (const g of ['image', 'pdf', 'video', 'audio', 'autre']) assert.equal(R.actions(g)[0], 'copier')
+})
