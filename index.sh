@@ -272,6 +272,14 @@ termes_proches() {
       NF == 2 && $1 !~ /["\047]/ {
         p = substr(mot, 1, 1)
         if (p != substr($1, 1, 1) && !(p == substr($1, 2, 1) && substr(mot, 2, 1) == substr($1, 1, 1))) next
+        # Avant le calcul, un tri rapide : presque toutes les lettres du mot doivent se
+        # trouver dans le début du terme. Le vocabulaire compte des centaines de milliers
+        # de termes.
+        debut = substr($1, 1, length(mot) + marge)
+        absentes = 0
+        for (i = 1; i <= length(mot) && absentes <= marge; i++)
+          if (index(debut, substr(mot, i, 1)) == 0) absentes++
+        if (absentes > marge) next
         e = ecart($1)
         if (e <= marge) print e "\t" $2 "\t" $1
       }' |
