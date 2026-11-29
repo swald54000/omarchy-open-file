@@ -22,10 +22,18 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/swald.files"
 dossier_index="$cache/index"
 base="$dossier_index/index.db"
 delai=30
+# L'OCR d'un document numérisé prend une à deux secondes ; une photo ou un fond d'écran peut
+# en prendre trente pour ne rien donner.
+delai_ocr=10
 octets_texte=1048576
 octets_xml=8388608
 octets_image=20000
 lot=200
+lot_images=20
+# Les fichiers que l'OCR lit, reconnus à leur nom (condition SQL).
+sont_images="(lower(nom) GLOB '*.jpg' OR lower(nom) GLOB '*.jpeg' OR lower(nom) GLOB '*.png'
+  OR lower(nom) GLOB '*.webp' OR lower(nom) GLOB '*.tif' OR lower(nom) GLOB '*.tiff'
+  OR lower(nom) GLOB '*.bmp')"
 
 # shellcheck source=bac.sh
 source "$ici/bac.sh"
@@ -85,7 +93,7 @@ extraire() {
       [[ $langues_cherchees == oui ]] || chercher_langues
       [[ -n $langues ]] || return 0
       cloisonner "$fichier"
-      borner tesseract "$fichier" stdout -l "$langues" 2>/dev/null | head -c "$octets_texte" >"$sortie"
+      delai=$delai_ocr borner tesseract "$fichier" stdout -l "$langues" 2>/dev/null | head -c "$octets_texte" >"$sortie"
       ;;
     gif | svg | heic | heif | avif | jxl | ico | xcf | psd | mp4 | mov | mkv | webm | avi | m4v | \
       opus | mp3 | flac | ogg | oga | m4a | aac | wav | wma | mka | \
@@ -176,9 +184,7 @@ BEGIN;
 CREATE TEMP TABLE images AS
   SELECT id FROM fichiers
   WHERE coalesce((SELECT valeur FROM reglages WHERE cle = 'langues'), '') <> '$langues'
-    AND (lower(nom) GLOB '*.jpg' OR lower(nom) GLOB '*.jpeg' OR lower(nom) GLOB '*.png'
-      OR lower(nom) GLOB '*.webp' OR lower(nom) GLOB '*.tif' OR lower(nom) GLOB '*.tiff'
-      OR lower(nom) GLOB '*.bmp');
+    AND $sont_images;
 DELETE FROM textes WHERE rowid IN (SELECT id FROM images);
 UPDATE fichiers SET fait = 0 WHERE id IN (SELECT id FROM images);
 INSERT OR REPLACE INTO reglages(cle, valeur) VALUES('langues', '$langues');
@@ -186,10 +192,16 @@ COMMIT;
 SQL
   fi
 
-  # Les plus récents d'abord : ce sont ceux qu'on cherche le plus.
+  # Les plus récents d'abord : ce sont ceux qu'on cherche le plus. Les images passent après
+  # tout le reste, par petits lots : l'OCR est lent, et le texte des documents ne doit pas
+  # l'attendre.
   while :; do
     mapfile -t a_faire < <(sqlite3 -separator $'\t' "$base" \
-      "SELECT id, dossier, nom FROM fichiers WHERE fait = 0 ORDER BY date DESC LIMIT $lot")
+      "SELECT id, dossier, nom FROM fichiers WHERE fait = 0 AND NOT $sont_images ORDER BY date DESC LIMIT $lot")
+    if ((${#a_faire[@]} == 0)); then
+      mapfile -t a_faire < <(sqlite3 -separator $'\t' "$base" \
+        "SELECT id, dossier, nom FROM fichiers WHERE fait = 0 ORDER BY date DESC LIMIT $lot_images")
+    fi
     ((${#a_faire[@]})) || break
 
     mkdir -p "$extraits"

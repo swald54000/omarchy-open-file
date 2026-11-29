@@ -9,7 +9,8 @@ import "Search.js" as Recherche
 
 // Panneau « Ouvrir un fichier » : recherche dans tous les fichiers du dossier personnel, liste
 // à gauche, aperçu à droite. La liste, les miniatures et l'ouverture passent par le script
-// open-file.sh ; le filtre et le classement sont dans Search.js.
+// open-file.sh, l'index du contenu par index.sh ; le filtre et le classement sont dans
+// Search.js.
 Item {
   id: root
 
@@ -18,6 +19,7 @@ Item {
 
   readonly property string maison: Quickshell.env("HOME")
   readonly property string script: decodeURIComponent(Qt.resolvedUrl("open-file.sh").toString().replace(/^file:\/\//, ""))
+  readonly property string scriptIndex: decodeURIComponent(Qt.resolvedUrl("index.sh").toString().replace(/^file:\/\//, ""))
   readonly property int limite: 200
 
   property bool opened: false
@@ -29,6 +31,16 @@ Item {
   property bool listeLue: false
   property var lignes: []
   property int total: 0
+  // Scores d'usage (fichiers déjà ouverts d'ici) et entrées rangées par clé, pour l'index.
+  property var scores: ({})
+  property var parCle: ({})
+  // Recherche dans le contenu : elle suit la frappe avec un court délai et ajoute ses
+  // résultats après ceux trouvés par leur nom. contenuPour est la recherche en cours de
+  // traitement ; restants, le nombre de fichiers que l'index n'a pas encore lus.
+  property string contenuPour: ""
+  property bool contenuEnAttente: false
+  property int restants: 0
+  readonly property bool contenuEnCours: delaiContenu.running || contenu.running
   readonly property var selection: selectedIndex >= 0 && selectedIndex < lignes.length ? lignes[selectedIndex] : null
   readonly property string cheminSelection: selection ? Recherche.chemin(selection, maison) : ""
   readonly property string genreSelection: selection ? Recherche.genre(selection.nom) : "autre"
@@ -67,12 +79,24 @@ Item {
   property int cardWidth: Math.min(Style.space(1040), panel.width - Style.gapsOut * 2)
   property int cardHeight: Math.min(Style.space(620), panel.height - Style.gapsOut * 2)
 
+  // Texte de recherche demandé à l'ouverture ({"recherche": "…"} dans l'appel du shell),
+  // ou rien.
+  function rechercheDemandee(payloadJson) {
+    try {
+      var demande = JSON.parse(payloadJson || "{}")
+      return demande && typeof demande.recherche === "string" ? demande.recherche : ""
+    } catch (e) {
+      return ""
+    }
+  }
+
   function open(payloadJson) {
     root.opened = true
-    root.filterText = ""
+    root.filterText = root.rechercheDemandee(payloadJson)
     root.selectedIndex = 0
     root.rebuildDisplay()
     lecture.running = true
+    lectureUsage.running = true
     lectureTelechargements.running = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -94,19 +118,28 @@ Item {
 
   function charger(texte) {
     root.entrees = Recherche.lire(texte)
+    root.parCle = Recherche.indexer(root.entrees)
     root.listeLue = true
     if (root.opened) root.rebuildDisplay()
+    // L'index du contenu se met à jour derrière, sans retenir le panneau ; il peut finir
+    // après sa fermeture.
+    Quickshell.execDetached(["bash", root.scriptIndex, "--update"])
+  }
+
+  function chargerUsage(texte) {
+    root.scores = Recherche.usage(texte, Math.floor(Date.now() / 1000), root.maison)
+    if (root.opened && root.listeLue) root.rebuildDisplay()
   }
 
   function rebuildDisplay() {
-    var resultat = Recherche.filtrer(root.entrees, root.filterText, root.limite)
+    var resultat = Recherche.filtrer(root.entrees, root.filterText, root.limite, root.scores)
     root.lignes = resultat.lignes
     root.total = resultat.total
 
     displayModel.clear()
     for (var i = 0; i < resultat.lignes.length; i++) {
       var e = resultat.lignes[i]
-      displayModel.append({ nom: e.nom, dossier: e.dossier, glyphe: Recherche.icone(Recherche.genre(e.nom)) })
+      displayModel.append({ nom: e.nom, dossier: e.dossier, extrait: "", glyphe: Recherche.icone(Recherche.genre(e.nom)) })
     }
 
     if (selectedIndex >= displayModel.count) selectedIndex = Math.max(0, displayModel.count - 1)
@@ -114,6 +147,44 @@ Item {
       if (displayModel.count > 0) resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
     })
     root.demanderApercu()
+    root.demanderContenu()
+  }
+
+  // La recherche dans le contenu attend une pause dans la frappe : le filtre par nom, lui,
+  // répond à chaque lettre.
+  function demanderContenu() {
+    delaiContenu.stop()
+    if (!root.opened || !root.listeLue || Recherche.motsContenu(root.filterText).length === 0) return
+    delaiContenu.restart()
+  }
+
+  function lancerContenu() {
+    var mots = Recherche.motsContenu(root.filterText)
+    if (!root.opened || mots.length === 0) return
+    if (contenu.running) {
+      root.contenuEnAttente = true
+      return
+    }
+    root.contenuEnAttente = false
+    root.contenuPour = root.filterText
+    contenu.command = ["bash", root.scriptIndex, "--search"].concat(mots)
+    contenu.running = true
+  }
+
+  // Les fichiers trouvés par leur contenu s'ajoutent après les autres, sans toucher à la
+  // sélection. Une réponse arrivée après un changement de recherche n'est pas affichée.
+  function contenuRecu(texte) {
+    if (!root.opened || root.contenuPour !== root.filterText) return
+    var avant = root.lignes.length
+    var resultat = Recherche.fusionner(root.lignes, texte, root.parCle, root.limite)
+    root.restants = resultat.restants
+    if (resultat.ajoutes === 0) return
+    for (var i = avant; i < resultat.lignes.length; i++) {
+      var e = resultat.lignes[i]
+      displayModel.append({ nom: e.nom, dossier: e.dossier, extrait: e.extrait, glyphe: Recherche.icone(Recherche.genre(e.nom)) })
+    }
+    root.lignes = resultat.lignes
+    root.total += resultat.ajoutes
   }
 
   function setFilter(nextFilter) {
@@ -179,6 +250,7 @@ Item {
   }
   // Le panneau reste chargé une fois fermé : la lecture ne doit pas continuer derrière.
   onOpenedChanged: if (!opened) {
+    delaiContenu.stop()
     root.menuOuvert = false
     root.confirmationPour = ""
     demanderApercu()
@@ -241,6 +313,12 @@ Item {
     return strings.tn("count.files", total).arg(Commons.I18n.formatNumber(total, 0))
   }
 
+  // « · indexation : 312 fichiers restants » tant que l'index du contenu n'a pas tout lu.
+  function indexation(restants) {
+    if (restants <= 0) return ""
+    return "  ·  " + strings.tn("index.pending", restants).arg(Commons.I18n.formatNumber(restants, 0))
+  }
+
   // « 2,1 Mo » ou « 2.1 MB » : unités et séparateur décimal de la langue.
   function tailleLisible(octets) {
     var t = Recherche.taille(octets)
@@ -258,6 +336,30 @@ Item {
       waitForEnd: true
       onStreamFinished: root.charger(text)
     }
+  }
+
+  Process {
+    id: lectureUsage
+    command: ["bash", root.script, "--usage"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.chargerUsage(text)
+    }
+  }
+
+  Process {
+    id: contenu
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.contenuRecu(text)
+    }
+    onRunningChanged: if (!running && root.contenuEnAttente) root.lancerContenu()
+  }
+
+  Timer {
+    id: delaiContenu
+    interval: 150
+    onTriggered: root.lancerContenu()
   }
 
   Process {
@@ -412,7 +514,9 @@ Item {
             id: compte
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: root.listeLue ? root.decompte(root.lignes.length, root.total) : strings.t("list.loading")
+            text: root.listeLue
+              ? root.decompte(root.lignes.length, root.total) + root.indexation(root.restants)
+              : strings.t("list.loading")
             opacity: 0.58
           }
         }
@@ -439,6 +543,7 @@ Item {
                 required property int index
                 required property string nom
                 required property string dossier
+                required property string extrait
                 required property string glyphe
 
                 readonly property bool hasCursor: index === root.selectedIndex
@@ -478,11 +583,15 @@ Item {
                     font.pixelSize: Style.font.title
                   }
 
+                  // Un fichier trouvé par son contenu montre le passage, pas son dossier
+                  // (qui reste affiché dans le volet d'aperçu).
                   Texte {
                     width: parent.width
-                    text: row.dossier
+                    text: row.extrait !== "" ? row.extrait : row.dossier
                     color: row.hasCursor ? root.selectedText : root.foreground
                     opacity: 0.62
+                    font.italic: row.extrait !== ""
+                    elide: row.extrait !== "" ? Text.ElideRight : Text.ElideMiddle
                   }
                 }
 
@@ -500,7 +609,7 @@ Item {
             Texte {
               anchors.centerIn: parent
               width: parent.width - 2 * root.contentMargin
-              visible: root.listeLue && displayModel.count === 0
+              visible: root.listeLue && displayModel.count === 0 && !root.contenuEnCours
               text: strings.t("list.noMatch").arg(root.filterText)
               opacity: 0.7
               font.pixelSize: Style.font.title

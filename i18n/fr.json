@@ -30,5 +30,9 @@
   "confirm.title": "Ce fichier vient de vos téléchargements.",
   "confirm.body": "Son contenu peut chercher à donner des ordres à l'IA, qui agit avec ses propres droits.",
   "confirm.keys": "Entrée : continuer · Échap : retour",
+  "index.pending": {
+    "one": "indexation : %1 fichier restant",
+    "other": "indexation : %1 fichiers restants"
+  },
   "size.units": "o,Ko,Mo,Go,To"
 }
