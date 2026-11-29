@@ -8,7 +8,10 @@
 #                                    date (s) TAB taille (octets) TAB nom TAB dossier (~/…)
 #   open-file.sh --preview <fichier> affiche le chemin d'une miniature PNG (image, PDF,
 #                                    vidéo), ou rien si le fichier n'en a pas
-#   open-file.sh --open <fichier>    ouvre le fichier avec son application
+#   open-file.sh --open <fichier>    ouvre le fichier avec son application, et le note dans
+#                                    le journal d'usage
+#   open-file.sh --usage             affiche le journal d'usage : une ligne par ouverture,
+#                                    date (s) TAB chemin absolu
 #   open-file.sh --reveal <fichier>  ouvre le dossier du fichier dans le gestionnaire de fichiers
 #   open-file.sh --copy <fichier>    copie le chemin absolu du fichier dans le presse-papiers
 #   open-file.sh --ask <fichier> <consigne>
@@ -25,6 +28,9 @@ noms_exclus=(node_modules target __pycache__ build dist venv)
 fichier_exclusions="${XDG_CONFIG_HOME:-$HOME/.config}/swald.files/exclude"
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/swald.files"
+# Journal des ouvertures faites depuis le panneau : il sert au classement (les fichiers dont
+# on se sert remontent) et ne quitte pas la machine.
+journal_usage="${XDG_STATE_HOME:-$HOME/.local/state}/swald.files/usage"
 cote_miniature=640
 delai_miniature=15
 
@@ -186,7 +192,34 @@ ouvrir() {
     prevenir "Not found: $fichier"
     return 1
   fi
-  xdg-open "$fichier" || prevenir "No application could open: $fichier"
+  if xdg-open "$fichier"; then
+    noter "$fichier" || true
+  else
+    prevenir "No application could open: $fichier"
+  fi
+}
+
+# Ajoute l'ouverture de $1 au journal d'usage, réservé à l'utilisateur. Au-delà de 2000
+# lignes, seules les 1000 dernières sont gardées.
+noter() {
+  local fichier=$1 dossier provisoire
+  # Une ligne par ouverture : un chemin à tabulation ou saut de ligne en forgerait d'autres.
+  [[ $fichier == /* && $fichier != *[$'\t\n']* ]] || return 0
+  dossier=$(dirname -- "$journal_usage")
+  umask 077
+  mkdir -p "$dossier"
+  chmod 700 "$dossier"
+  if [[ -f $journal_usage ]] && (($(wc -l <"$journal_usage") > 2000)); then
+    provisoire="$journal_usage.$$"
+    tail -n 1000 "$journal_usage" >"$provisoire" && mv -f "$provisoire" "$journal_usage"
+  fi
+  printf '%s\t%s\n' "$(date +%s)" "$fichier" >>"$journal_usage"
+  chmod 600 "$journal_usage"
+}
+
+usage() {
+  [[ -r $journal_usage ]] && cat "$journal_usage"
+  return 0
 }
 
 # Ouvre le dossier qui contient $1 avec l'application des dossiers (Files sous Omarchy).
@@ -253,6 +286,9 @@ case ${1:-} in
   --open)
     ouvrir "${2:?missing file}"
     ;;
+  --usage)
+    usage
+    ;;
   --reveal)
     montrer "${2:?missing file}"
     ;;
@@ -263,7 +299,7 @@ case ${1:-} in
     demander "${2:?missing file}" "${3:?missing instruction}"
     ;;
   *)
-    echo "Usage: open-file.sh --list | --preview <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
+    echo "Usage: open-file.sh --list | --usage | --preview <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
     exit 2
     ;;
 esac

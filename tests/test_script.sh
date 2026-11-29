@@ -201,6 +201,22 @@ PATH="$sans" "$script" --ask "$maison/Documents/trois octets.txt" "Résume." >/d
 code=$?
 verifier "ask : sans omarchy → code d'erreur et notification" test "$code" -ne 0 -a -s "$faux/notify.log" -a ! -e "$faux/omarchy.log"
 
+# Usage : chaque ouverture réussie est notée (secondes TAB chemin), pour le classement.
+export XDG_STATE_HOME="$maison/.etat"
+journal="$XDG_STATE_HOME/swald.files/usage"
+verifier "usage : rien tant que rien n'a été ouvert" test -z "$("$script" --usage)"
+PATH="$faux:$PATH" "$script" --open "$maison/Documents/trois octets.txt"
+verifier "usage : une ouverture → une ligne secondes TAB chemin" grep -Eq "^[0-9]+"$'\t'"$maison/Documents/trois octets.txt\$" "$journal"
+verifier "usage : une seule ligne" test "$(wc -l <"$journal")" -eq 1
+PATH="$faux:$PATH" "$script" --open "$maison/disparu.txt" >/dev/null 2>&1
+verifier "usage : fichier absent → rien de noté" test "$(wc -l <"$journal")" -eq 1
+verifier "usage : journal réservé à l'utilisateur" test "$(stat -c '%a' "$journal")" = "600" -a "$(stat -c '%a' "$XDG_STATE_HOME/swald.files")" = "700"
+verifier "usage : --usage rend le journal" test "$("$script" --usage)" = "$(cat "$journal")"
+for i in $(seq 2000); do printf '%s\t%s\n' "$i" "$maison/racine.md"; done >>"$journal"
+PATH="$faux:$PATH" "$script" --open "$maison/racine.md"
+verifier "usage : journal ramené à ses 1000 dernières lignes, plus la nouvelle" test "$(wc -l <"$journal")" -eq 1001
+verifier "usage : la dernière ouverture est gardée" grep -Eq "^[0-9]{9,}"$'\t'"$maison/racine.md\$" <(tail -1 "$journal")
+
 "$script" --inconnu >/dev/null 2>&1
 verifier "option inconnue → code 2" test $? -eq 2
 "$script" >/dev/null 2>&1

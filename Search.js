@@ -131,13 +131,28 @@ function voisins(mot, entrees) {
 // ceux qui correspondent. Chaque mot doit figurer dans le nom ou le dossier. Classement : les
 // noms qui commencent par le premier mot, puis ceux qui le contiennent, puis ceux trouvés par
 // leur dossier, enfin ceux trouvés malgré une faute de frappe ; dans chaque groupe l'ordre de
-// la liste (le plus récent d'abord) est gardé. Une faute n'est pardonnée qu'à un mot qui ne
-// figure tel quel dans aucun fichier. Sans recherche : les fichiers les plus récents.
-function filtrer(entrees, recherche, limite) {
+// la liste (le plus récent d'abord) est gardé, après les fichiers déjà ouverts depuis le
+// panneau (« scores », voir usage), du plus utilisé au moins utilisé. Une faute n'est
+// pardonnée qu'à un mot qui ne figure tel quel dans aucun fichier. Sans recherche : les
+// fichiers utilisés, puis les plus récents.
+function filtrer(entrees, recherche, limite, scores) {
   var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
-  if (mots.length === 0) return { lignes: entrees.slice(0, limite), total: entrees.length }
-
   var i, j, e
+  var notes = scores || {}
+  var aDesNotes = false
+  for (var premiere in notes) { aDesNotes = true; break }
+
+  if (mots.length === 0) {
+    if (!aDesNotes) return { lignes: entrees.slice(0, limite), total: entrees.length }
+    var tous = [[], []]
+    for (i = 0; i < entrees.length; i++) {
+      e = entrees[i]
+      if (notes[cle(e)] > 0) tous[0].push(e)
+      else if (tous[1].length < limite) tous[1].push(e)
+    }
+    return { lignes: parUsage(tous[0], notes).concat(tous[1]).slice(0, limite), total: entrees.length }
+  }
+
   var fautifs = []
   for (j = 0; j < mots.length; j++) {
     var present = tolerance(mots[j]) === 0
@@ -146,7 +161,8 @@ function filtrer(entrees, recherche, limite) {
     fautifs.push(!present)
   }
 
-  var groupes = [[], [], [], []]
+  // Par groupe : les fichiers utilisés (tous gardés, ils sont peu nombreux), puis les autres.
+  var groupes = [[], [], [], []], utilises = [[], [], [], []]
   var total = 0, k
   for (i = 0; i < entrees.length; i++) {
     e = entrees[i]
@@ -165,9 +181,44 @@ function filtrer(entrees, recherche, limite) {
     total++
     var place = e.cleNom.indexOf(mots[0])
     var rang = pardonne ? 3 : place === 0 ? 0 : place > 0 ? 1 : 2
-    if (groupes[rang].length < limite) groupes[rang].push(e)
+    if (aDesNotes && notes[cle(e)] > 0) utilises[rang].push(e)
+    else if (groupes[rang].length < limite) groupes[rang].push(e)
   }
-  return { lignes: groupes[0].concat(groupes[1], groupes[2], groupes[3]).slice(0, limite), total: total }
+  var lignes = []
+  for (k = 0; k < 4; k++) lignes = lignes.concat(parUsage(utilises[k], notes), groupes[k])
+  return { lignes: lignes.slice(0, limite), total: total }
+}
+
+// Clé d'une entrée dans les scores d'usage et l'index du contenu : dossier (« ~/… ») et nom.
+function cle(entree) {
+  return entree.dossier + "/" + entree.nom
+}
+
+// Entrées triées du score le plus fort au plus faible ; à score égal, l'ordre reçu est gardé.
+function parUsage(liste, notes) {
+  return liste.map(function(e, i) { return { e: e, i: i, note: notes[cle(e)] } })
+    .sort(function(a, b) { return b.note - a.note || a.i - b.i })
+    .map(function(x) { return x.e })
+}
+
+// Scores d'usage d'après le journal des ouvertures (« open-file.sh --usage » : une ligne
+// « secondes TAB chemin absolu » par ouverture) : chaque ouverture vaut 1 le jour même et
+// perd la moitié de son poids tous les 30 jours. Rend { "~/dossier/nom": score } ; les
+// lignes mal formées et les fichiers hors du dossier personnel sont ignorés.
+function usage(texte, maintenant, maison) {
+  var racine = String(maison || "").replace(/\/+$/, "")
+  var lignes = String(texte || "").split("\n")
+  var notes = {}
+  for (var i = 0; i < lignes.length; i++) {
+    var tab = lignes[i].indexOf("\t")
+    if (tab <= 0) continue
+    var quand = lignes[i].slice(0, tab), chemin = lignes[i].slice(tab + 1)
+    if (!/^[0-9]+$/.test(quand) || !racine || chemin.indexOf(racine + "/") !== 0) continue
+    var age = Math.max(0, maintenant - parseInt(quand, 10))
+    var nom = "~" + chemin.slice(racine.length)
+    notes[nom] = (notes[nom] || 0) + Math.pow(0.5, age / 2592000)
+  }
+  return notes
 }
 
 // Chemin complet d'une entrée, « maison » étant le dossier personnel.

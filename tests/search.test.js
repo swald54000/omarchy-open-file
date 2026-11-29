@@ -213,3 +213,51 @@ test('filtrer : pas de tolérance pour un mot court ni pour un mot sans voisin',
 test('filtrer : un mot exact et un mot fautif se combinent', () => {
   assert.deepEqual(noms(R.filtrer(entrees, 'documents raport', 10)), ['rapport.pdf'])
 })
+
+// Classement par usage.
+const JOUR = 86400
+test('usage : chaque ouverture compte, et perd la moitié de son poids en 30 jours', () => {
+  const journal = [
+    `${1700000000 - 30 * JOUR}\t/maison/moi/Documents/vieux.pdf`,
+    `${1700000000}\t/maison/moi/Documents/neuf.pdf`,
+    `${1700000000}\t/maison/moi/Documents/neuf.pdf`,
+    `${1700000000}\t/maison/moi/racine.txt`
+  ].join('\n') + '\n'
+  const s = R.usage(journal, 1700000000, '/maison/moi')
+  assert.equal(s['~/Documents/vieux.pdf'], 0.5)
+  assert.equal(s['~/Documents/neuf.pdf'], 2)
+  assert.equal(s['~/racine.txt'], 1)
+})
+
+test('usage : lignes mal formées et fichiers hors du dossier personnel ignorés', () => {
+  const s = R.usage('abc\n\n12\t/ailleurs/x.txt\nx\t/maison/moi/a.txt\n5\t/maison/moi-bis/b.txt\n', 100, '/maison/moi')
+  assert.deepEqual(Object.keys(s), [])
+})
+
+test('cle : dossier et nom réunis', () => {
+  assert.equal(R.cle(entrees[1]), '~/Downloads/IMG_0042.HEIC')
+  assert.equal(R.cle(entrees[0]), '~/notes.txt')
+})
+
+test('filtrer : dans un groupe, les fichiers utilisés passent devant, par score', () => {
+  const r = R.filtrer(entrees, 'img', 10, { '~/Pictures/img_ancien.jpg': 2 })
+  assert.deepEqual(noms(r), ['img_ancien.jpg', 'IMG_0042.HEIC', 'grimg-test.png', 'rapport.pdf'])
+  const deux = R.filtrer(entrees, 'img', 10, { '~/Pictures/img_ancien.jpg': 1, '~/Downloads/IMG_0042.HEIC': 3 })
+  assert.deepEqual(noms(deux).slice(0, 2), ['IMG_0042.HEIC', 'img_ancien.jpg'])
+})
+
+test('filtrer : l\'usage ne fait pas sortir un fichier de son groupe', () => {
+  const r = R.filtrer(entrees, 'img', 10, { '~/Documents/img/rapport.pdf': 9 })
+  assert.deepEqual(noms(r), ['IMG_0042.HEIC', 'img_ancien.jpg', 'grimg-test.png', 'rapport.pdf'])
+})
+
+test('filtrer : sans recherche, les fichiers utilisés d\'abord, puis les plus récents', () => {
+  const r = R.filtrer(entrees, '', 3, { '~/Documents/img/rapport.pdf': 1 })
+  assert.deepEqual(noms(r), ['rapport.pdf', 'notes.txt', 'IMG_0042.HEIC'])
+  assert.equal(r.total, 6)
+})
+
+test('filtrer : un fichier utilisé n\'est pas coupé par la limite', () => {
+  const r = R.filtrer(entrees, 'img', 1, { '~/Pictures/img_ancien.jpg': 1 })
+  assert.deepEqual(noms(r), ['img_ancien.jpg'])
+})
