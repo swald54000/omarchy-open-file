@@ -1,21 +1,30 @@
 # Open a file — document-first launcher for Omarchy
 
 A search panel for [Omarchy](https://omarchy.org) that starts from the document instead of
-the application: type a few letters of a file name, see a preview, press Enter, and the
-file opens in its default application. Ctrl+Enter opens its folder in Files instead.
+the application: type a few letters of a file name, or a word the file contains, see a
+preview, press Enter, and the file opens in its default application. Ctrl+Enter opens its folder in Files instead.
 
 ![The panel: results on the left, preview on the right](preview.png)
 
 ## What it does
 
 - Searches **every file in your home folder** by name, on each keystroke. The file list is
-  read when the panel opens and filtered in memory, so there is no result limit and no
-  index to maintain.
+  read when the panel opens and filtered in memory, so there is no result limit.
+- Searches **inside the files** too: text and code, PDFs, office documents (ODF and
+  OOXML) and the text of images (OCR). Files found by what they contain come after those
+  found by name, with the matching passage on the second line. See [Content index](#content-index).
+- **Forgives typos**: a word found nowhere as typed is retried with one mistake allowed
+  (4 to 7 letters) or two (8 letters and more), in names and in contents: `factrue` finds
+  `facture.pdf`.
+- **Learns what you use**: files you opened from the panel come first in their group, the
+  more often and the more recently the higher (an opening loses half its weight every
+  30 days).
 - Ranking: names that **start with** what you typed come first, then names that contain it,
-  then files found through their folder name; most recent first inside each group.
+  then files found through their folder name, then those found despite a typo; inside each
+  group, the files you use first, then the most recent.
 - Case and accents are ignored (`evenement` finds `Événement.odt`). Several words narrow
   the search and may match the folder (`img downloads`).
-- With an empty search it lists your most recently modified files.
+- With an empty search it lists the files you use, then your most recently modified files.
 - Preview pane:
   - images, **HEIC, AVIF and JPEG XL included**, as thumbnails;
   - the first page of PDFs;
@@ -72,6 +81,14 @@ still try to steer it: keep an eye on what it does. Two safeguards narrow that r
   - `ffmpegthumbnailer` for video thumbnails;
   - `bubblewrap` (`bwrap`) to sandbox the thumbnail tools;
   - `qt6-multimedia` and `qt6-multimedia-ffmpeg` for video and audio playback in the panel.
+- For the search inside files, all optional too — a missing tool only means that kind of
+  file is not read:
+  - `sqlite` (`sqlite3`, with FTS5) for the index itself: without it, the search is by
+    name only;
+  - `poppler` (`pdftotext`) for PDFs;
+  - `unzip` for office documents;
+  - `tesseract` and a language pack (`tesseract-data-fra`, `tesseract-data-eng`) for the
+    text of images.
 
 ## Install
 
@@ -88,6 +105,20 @@ o.bind("SUPER + ALT + SPACE", "Open file", "omarchy-shell shell toggle swald.fil
 
 Use `o.rebind` instead of `o.bind` if the key is already taken.
 
+To open the panel with a search already typed, pass it in the call:
+`omarchy-shell shell toggle swald.files '{"recherche": "invoice"}'`.
+
+### Opened files float
+
+Omarchy floats the windows of Papers (PDFs) and Omaview (images, videos, audio) by
+default. To have them tile among the windows already there (and fill the screen on an
+empty workspace), add to `~/.config/hypr/hyprland.lua`:
+
+```lua
+o.window("org.gnome.Papers", { tag = "-floating-window" })
+o.window("omaview", { tile = true })
+```
+
 ## Settings
 
 Hidden folders and folders named `node_modules`, `target`, `__pycache__`, `build`, `dist`
@@ -103,6 +134,31 @@ Sources/linux
 Thumbnails are cached in `~/.cache/swald.files`, readable by you only, and dropped after
 30 days.
 
+## Content index
+
+To search inside files, the plugin keeps the text of your documents in a SQLite database,
+`~/.cache/swald.files/index/index.db`, readable by you only. It never leaves the machine.
+
+- It is updated each time the panel opens, in the background and at the lowest priority:
+  only new and modified files are read, deleted ones are dropped. The update may go on
+  after the panel is closed; there is no daemon and nothing watches your files. While it
+  runs, the panel shows how many files are left.
+- The first update reads everything once: a minute or so for text, PDFs and office
+  documents, then the images one by one (OCR, a few minutes for some hundreds of images).
+  The search works meanwhile, on what is already read, most recent files first.
+- What is read: the first megabyte of text files, the first 200 pages of PDFs, ODF and
+  OOXML documents, and images of 20 kB and more (JPEG, PNG, WebP, TIFF, BMP) in French
+  and English when the language packs are installed. Installing a pack later makes the
+  images be read again.
+- The same folders are skipped as for the list (hidden folders, `node_modules`…, your
+  `exclude` file).
+- PDFs, archives and images are decoded in the same sandbox as the thumbnails (no network,
+  only the file being read), with a time limit.
+- To start over, delete `~/.cache/swald.files/index`: it is rebuilt at the next opening.
+
+The files you open from the panel are noted in `~/.local/state/swald.files/usage` (time
+and path, readable by you only), for the ranking. Delete it to forget them.
+
 Previews are made from files of any origin as soon as a row is selected, so the image tools
 are restricted: ImageMagick follows `magick/policy.xml` (expected image formats only, no
 external program such as Ghostscript) and libvips runs without its untrusted loaders.
@@ -117,23 +173,25 @@ sandbox, which is why nothing plays until you press Tab.
 omarchy plugin remove swald.files
 ```
 
-Then delete the key binding, and `~/.config/swald.files` and `~/.cache/swald.files` if
-you created them.
+Then delete the key binding, and `~/.config/swald.files`, `~/.cache/swald.files` (thumbnails
+and content index) and `~/.local/state/swald.files` (usage) if they exist.
 
 ## How it works
 
 `OpenFile.qml` is the overlay. `Search.js` holds the filter and ranking (pure functions).
 `open-file.sh` lists the files with `find`, builds thumbnails and opens the chosen file
 with `xdg-open`, copies a path (`--copy`) and starts the default AI agent (`--ask`); the panel calls it with argument arrays, never through a shell string.
-`VideoPreview.qml` and `AudioPreview.qml` are loaded on demand. Nothing runs in the
-background while the panel is closed, the plugin itself makes no network access, and no elevated
-privileges are needed.
+`index.sh` keeps the content index and searches it; `bac.sh` is the sandbox both scripts
+share. `VideoPreview.qml` and `AudioPreview.qml` are loaded on demand. Apart from an index
+update finishing, nothing runs in the background while the panel is closed, the plugin
+itself makes no network access, and no elevated privileges are needed.
 
 ## Tests
 
 ```sh
 node --test tests/
 tests/test_script.sh
+tests/test_index.sh
 ```
 
 ## License

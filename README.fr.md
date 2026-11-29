@@ -1,7 +1,8 @@
 # Ouvrir un fichier — un lanceur qui part du document, pour Omarchy
 
 Un panneau de recherche pour [Omarchy](https://omarchy.org) qui part du document plutôt
-que de l'application : tapez quelques lettres du nom d'un fichier, regardez l'aperçu,
+que de l'application : tapez quelques lettres du nom d'un fichier, ou un mot qu'il contient,
+regardez l'aperçu,
 appuyez sur Entrée, et le fichier s'ouvre dans son application par défaut. Ctrl+Entrée
 ouvre à la place son dossier dans Files.
 
@@ -11,13 +12,24 @@ ouvre à la place son dossier dans Files.
 
 - Cherche parmi **tous les fichiers du dossier personnel**, par leur nom, à chaque frappe.
   La liste est lue à l'ouverture du panneau et filtrée en mémoire : aucune limite de
-  nombre, aucun index à entretenir.
+  nombre.
+- Cherche aussi **dans les fichiers** : texte et code, PDF, documents bureautiques (ODF et
+  OOXML) et texte des images (OCR). Les fichiers trouvés par leur contenu viennent après
+  ceux trouvés par leur nom, avec le passage sur la seconde ligne. Voir
+  [Index du contenu](#index-du-contenu).
+- **Pardonne les fautes de frappe** : un mot introuvable tel quel est repris avec une faute
+  permise (4 à 7 lettres) ou deux (8 lettres et plus), dans les noms comme dans les
+  contenus : `factrue` trouve `facture.pdf`.
+- **Retient ce qui sert** : les fichiers ouverts depuis le panneau passent devant dans leur
+  groupe, d'autant plus haut qu'ils sont ouverts souvent et récemment (une ouverture perd
+  la moitié de son poids tous les 30 jours).
 - Classement : les noms qui **commencent par** le texte tapé, puis ceux qui le
-  contiennent, puis les fichiers trouvés par le nom de leur dossier ; du plus récent au
-  plus ancien dans chaque groupe.
+  contiennent, puis les fichiers trouvés par le nom de leur dossier, puis ceux trouvés
+  malgré une faute de frappe ; dans chaque groupe, les fichiers utilisés d'abord, puis du
+  plus récent au plus ancien.
 - Ni la casse ni les accents ne comptent (`evenement` trouve `Événement.odt`). Plusieurs
   mots resserrent la recherche et peuvent viser le dossier (`img downloads`).
-- Sans recherche, il liste les fichiers modifiés le plus récemment.
+- Sans recherche, il liste les fichiers utilisés, puis ceux modifiés le plus récemment.
 - Volet d'aperçu :
   - images, **HEIC, AVIF et JPEG XL compris**, en miniature ;
   - première page des PDF ;
@@ -79,6 +91,14 @@ qu'il fait. Deux garde-fous réduisent ce risque :
   - `ffmpegthumbnailer` pour les miniatures de vidéos ;
   - `bubblewrap` (`bwrap`) pour enfermer les outils de miniature ;
   - `qt6-multimedia` et `qt6-multimedia-ffmpeg` pour lire vidéos et sons dans le panneau.
+- Pour la recherche dans les fichiers, tout est facultatif aussi — un outil absent, c'est
+  seulement un genre de fichier qui n'est pas lu :
+  - `sqlite` (`sqlite3`, avec FTS5) pour l'index lui-même : sans lui, la recherche se fait
+    par nom seulement ;
+  - `poppler` (`pdftotext`) pour les PDF ;
+  - `unzip` pour les documents bureautiques ;
+  - `tesseract` et un paquet de langue (`tesseract-data-fra`, `tesseract-data-eng`) pour
+    le texte des images.
 
 ## Installation
 
@@ -94,6 +114,20 @@ o.bind("SUPER + ALT + SPACE", "Open file", "omarchy-shell shell toggle swald.fil
 ```
 
 Utilisez `o.rebind` à la place de `o.bind` si la touche est déjà prise.
+
+Pour ouvrir le panneau avec une recherche déjà saisie, passez-la dans l'appel :
+`omarchy-shell shell toggle swald.files '{"recherche": "facture"}'`.
+
+### Les fichiers ouverts flottent
+
+Omarchy fait flotter par défaut les fenêtres de Papers (PDF) et d'Omaview (images, vidéos,
+sons). Pour qu'elles se rangent en tuile parmi les fenêtres déjà là (et occupent l'écran
+sur un espace de travail vide), ajoutez à `~/.config/hypr/hyprland.lua` :
+
+```lua
+o.window("org.gnome.Papers", { tag = "-floating-window" })
+o.window("omaview", { tile = true })
+```
 
 ## Réglages
 
@@ -119,22 +153,53 @@ lecture) et le cache des miniatures. Sans lui, les outils tournent sans bac à s
 vidéo et l'audio sont lus par le shell lui-même, hors de tout bac à sable : c'est pourquoi
 rien n'est lu avant un appui sur Tab.
 
+## Index du contenu
+
+Pour chercher dans les fichiers, le greffon garde le texte de vos documents dans une base
+SQLite, `~/.cache/swald.files/index/index.db`, lisible par vous seul. Elle ne quitte jamais
+la machine.
+
+- Elle est mise à jour à chaque ouverture du panneau, en tâche de fond et à la priorité la
+  plus basse : seuls les fichiers nouveaux ou modifiés sont lus, les fichiers supprimés
+  sont retirés. La mise à jour peut finir après la fermeture du panneau ; il n'y a ni
+  démon ni surveillance de vos fichiers. Tant qu'elle tourne, le panneau affiche le nombre
+  de fichiers restants.
+- La première mise à jour lit tout une fois : une minute environ pour le texte, les PDF et
+  les documents bureautiques, puis les images une à une (OCR, quelques minutes pour
+  quelques centaines d'images). La recherche fonctionne pendant ce temps, sur ce qui est
+  déjà lu, fichiers les plus récents d'abord.
+- Ce qui est lu : le premier méga-octet des fichiers texte, les 200 premières pages des
+  PDF, les documents ODF et OOXML, et les images de 20 ko et plus (JPEG, PNG, WebP, TIFF,
+  BMP) en français et en anglais quand les paquets de langue sont installés. Installer un
+  paquet plus tard fait relire les images.
+- Les mêmes dossiers sont ignorés que pour la liste (dossiers cachés, `node_modules`…,
+  votre fichier `exclude`).
+- PDF, archives et images sont décodés dans le même bac à sable que les miniatures (pas de
+  réseau, seul le fichier lu), avec un délai.
+- Pour repartir de zéro, supprimez `~/.cache/swald.files/index` : il est refait à la
+  prochaine ouverture.
+
+Les fichiers ouverts depuis le panneau sont notés dans `~/.local/state/swald.files/usage`
+(date et chemin, lisible par vous seul), pour le classement. Supprimez-le pour les oublier.
+
 ## Désinstallation
 
 ```sh
 omarchy plugin remove swald.files
 ```
 
-Supprimez ensuite le raccourci, puis `~/.config/swald.files` et `~/.cache/swald.files`
-s'ils existent.
+Supprimez ensuite le raccourci, puis `~/.config/swald.files`, `~/.cache/swald.files`
+(miniatures et index du contenu) et `~/.local/state/swald.files` (usage) s'ils existent.
 
 ## Fonctionnement
 
 `OpenFile.qml` est le panneau. `Search.js` contient le filtre et le classement (fonctions
 pures). `open-file.sh` liste les fichiers avec `find`, fabrique les miniatures et ouvre le
 fichier choisi avec `xdg-open`, copie un chemin (`--copy`) et lance l'agent IA par défaut (`--ask`) ; le panneau l'appelle par tableaux d'arguments, jamais par
-une chaîne passée à un shell. `VideoPreview.qml` et `AudioPreview.qml` sont chargés à la
-demande. Rien ne tourne en arrière-plan quand le panneau est fermé, le greffon lui-même
+une chaîne passée à un shell. `index.sh` tient l'index du contenu et y cherche ; `bac.sh`
+est le bac à sable commun aux deux scripts. `VideoPreview.qml` et `AudioPreview.qml` sont
+chargés à la demande. Hormis une mise à jour de l'index qui se termine, rien ne tourne en
+arrière-plan quand le panneau est fermé, le greffon lui-même
 n'accède pas au réseau, et aucun privilège élevé n'est nécessaire.
 
 ## Tests
@@ -142,6 +207,7 @@ n'accède pas au réseau, et aucun privilège élevé n'est nécessaire.
 ```sh
 node --test tests/
 tests/test_script.sh
+tests/test_index.sh
 ```
 
 ## Licence
