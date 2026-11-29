@@ -21,7 +21,8 @@ verifier() {
 
 maison=$(mktemp -d)
 trap 'rm -rf "$maison"' EXIT
-export HOME="$maison" XDG_CACHE_HOME="$maison/.cache" XDG_CONFIG_HOME="$maison/.config"
+# Tout ce que le script écrit reste dans le dossier factice, journal d'usage compris.
+export HOME="$maison" XDG_CACHE_HOME="$maison/.cache" XDG_CONFIG_HOME="$maison/.config" XDG_STATE_HOME="$maison/.etat"
 
 mkdir -p "$maison"/{Downloads,Documents/sous,.secret,Jeux/jeu,projet/node_modules/x,Sources/noyau,illisible,.config/swald.files}
 printf '# chemins exclus\n\nJeux\n  ./Sources/noyau/  \n' >"$maison/.config/swald.files/exclude"
@@ -202,8 +203,8 @@ code=$?
 verifier "ask : sans omarchy → code d'erreur et notification" test "$code" -ne 0 -a -s "$faux/notify.log" -a ! -e "$faux/omarchy.log"
 
 # Usage : chaque ouverture réussie est notée (secondes TAB chemin), pour le classement.
-export XDG_STATE_HOME="$maison/.etat"
 journal="$XDG_STATE_HOME/swald.files/usage"
+rm -f "$journal"
 verifier "usage : rien tant que rien n'a été ouvert" test -z "$("$script" --usage)"
 PATH="$faux:$PATH" "$script" --open "$maison/Documents/trois octets.txt"
 verifier "usage : une ouverture → une ligne secondes TAB chemin" grep -Eq "^[0-9]+"$'\t'"$maison/Documents/trois octets.txt\$" "$journal"
@@ -212,6 +213,15 @@ PATH="$faux:$PATH" "$script" --open "$maison/disparu.txt" >/dev/null 2>&1
 verifier "usage : fichier absent → rien de noté" test "$(wc -l <"$journal")" -eq 1
 verifier "usage : journal réservé à l'utilisateur" test "$(stat -c '%a' "$journal")" = "600" -a "$(stat -c '%a' "$XDG_STATE_HOME/swald.files")" = "700"
 verifier "usage : --usage rend le journal" test "$("$script" --usage)" = "$(cat "$journal")"
+# xdg-open peut ne rendre la main qu'à la fermeture de l'application : l'ouverture est
+# notée avant, sinon elle manquerait au classement tant que le document reste ouvert.
+lent="$maison/.lent"
+mkdir -p "$lent"
+printf '#!/bin/bash\nwc -l <"$XDG_STATE_HOME/swald.files/usage" >"$HOME/.lent/lignes"\n' >"$lent/xdg-open"
+chmod +x "$lent/xdg-open"
+PATH="$lent:$faux:$PATH" "$script" --open "$maison/racine.md"
+verifier "usage : noté avant que l'application rende la main" test "$(cat "$lent/lignes")" -eq 2
+
 for i in $(seq 2000); do printf '%s\t%s\n' "$i" "$maison/racine.md"; done >>"$journal"
 PATH="$faux:$PATH" "$script" --open "$maison/racine.md"
 verifier "usage : journal ramené à ses 1000 dernières lignes, plus la nouvelle" test "$(wc -l <"$journal")" -eq 1001

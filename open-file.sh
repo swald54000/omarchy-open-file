@@ -161,11 +161,10 @@ ouvrir() {
     prevenir "Not found: $fichier"
     return 1
   fi
-  if xdg-open "$fichier"; then
-    noter "$fichier" || true
-  else
-    prevenir "No application could open: $fichier"
-  fi
+  # Noté avant l'ouverture : xdg-open peut ne rendre la main qu'à la fermeture de
+  # l'application.
+  noter "$fichier" || true
+  xdg-open "$fichier" || prevenir "No application could open: $fichier"
 }
 
 # Ajoute l'ouverture de $1 au journal d'usage, réservé à l'utilisateur. Au-delà de 2000
