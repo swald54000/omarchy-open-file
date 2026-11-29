@@ -93,6 +93,8 @@ Item {
   function open(payloadJson) {
     root.opened = true
     root.filterText = root.rechercheDemandee(payloadJson)
+    // L'état de l'indexation date de la dernière recherche : il est redemandé avec la suivante.
+    root.restants = 0
     root.selectedIndex = 0
     root.rebuildDisplay()
     lecture.running = true

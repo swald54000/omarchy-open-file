@@ -66,8 +66,9 @@ liste() {
     # Le cache d'une version précédente a pu rester ouvert aux autres utilisateurs : il
     # est refermé dès l'ouverture du lanceur, sans attendre une nouvelle miniature.
     chmod 700 "$cache" 2>/dev/null || true
-    # Les miniatures de plus d'un mois sont refaites à la demande.
-    find "$cache" -type f -mtime +30 -delete 2>/dev/null &
+    # Les miniatures de plus d'un mois sont refaites à la demande. Elles seules : le cache
+    # contient aussi l'index du contenu, dans son propre dossier.
+    find "$cache" -maxdepth 1 -type f -name '*.png' -mtime +30 -delete 2>/dev/null &
   fi
 
   cd "$HOME"

@@ -192,6 +192,21 @@ verifier "search : compte les fichiers restant à indexer" test "$(s pivoine | h
 q "UPDATE fichiers SET fait=1 WHERE nom='nouveau.txt'"
 verifier "search : sans base → première ligne seule, code 0" test "$(XDG_CACHE_HOME="$maison/.cache-vide" "$script" --search pivoine)" = "#"$'\t'"0"
 
+# Le ménage des vieilles miniatures (fait par « open-file.sh --list ») ne touche pas à l'index.
+vieille="$XDG_CACHE_HOME/swald.files/0000vieille.png"
+touch -d '60 days ago' "$vieille" "$(dirname "$base")/verrou" "$base"
+"$ici/../open-file.sh" --list >/dev/null
+sleep 0.5
+verifier "ménage : la vieille miniature part, l'index et son verrou restent" test ! -e "$vieille" -a -e "$base" -a -e "$(dirname "$base")/verrou"
+
+# Une liste vide (dossier illisible, tout exclu) ne vide pas l'index.
+mkdir -p "$XDG_CONFIG_HOME/swald.files"
+printf 'Documents\nDownloads\nprojet\n' >"$XDG_CONFIG_HOME/swald.files/exclude"
+combien=$(q "SELECT count(*) FROM fichiers")
+"$script" --update
+verifier "liste vide : l'index est gardé tel quel" test "$(q "SELECT count(*) FROM fichiers")" = "$combien" -a "$combien" -gt 0
+rm "$XDG_CONFIG_HOME/swald.files/exclude"
+
 # Sans sqlite3 : rien, sans erreur.
 sans="$maison/.sans-sqlite"
 mkdir -p "$sans"

@@ -143,7 +143,7 @@ To search inside files, the plugin keeps the text of your documents in a SQLite 
   only new and modified files are read, deleted ones are dropped. The update may go on
   after the panel is closed; there is no daemon and nothing watches your files. While it
   runs, the panel shows how many files are left.
-- The first update reads everything once: a minute or so for text, PDFs and office
+- The first update reads everything once: a few minutes for text, PDFs and office
   documents, then the images one by one (OCR, a few minutes for some hundreds of images).
   The search works meanwhile, on what is already read, most recent files first.
 - What is read: the first megabyte of text files, the first 200 pages of PDFs, ODF and

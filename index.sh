@@ -144,6 +144,9 @@ mettre_a_jour() {
   trap 'rm -rf "$dossier_index/.extraits" "$dossier_index/liste"' EXIT
 
   "$ici/open-file.sh" --list >liste
+  # Une liste vide (dossier personnel illisible, tout exclu) ne vaut pas « tout a disparu » :
+  # l'index est gardé tel quel.
+  [[ -s liste ]] || return 0
 
   # La liste est lue en mode « ascii » : champs séparés par des tabulations, sans guillemets
   # ni échappements, donc sans surprise quel que soit le nom du fichier.

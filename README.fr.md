@@ -164,7 +164,7 @@ la machine.
   sont retirés. La mise à jour peut finir après la fermeture du panneau ; il n'y a ni
   démon ni surveillance de vos fichiers. Tant qu'elle tourne, le panneau affiche le nombre
   de fichiers restants.
-- La première mise à jour lit tout une fois : une minute environ pour le texte, les PDF et
+- La première mise à jour lit tout une fois : quelques minutes pour le texte, les PDF et
   les documents bureautiques, puis les images une à une (OCR, quelques minutes pour
   quelques centaines d'images). La recherche fonctionne pendant ce temps, sur ce qui est
   déjà lu, fichiers les plus récents d'abord.
