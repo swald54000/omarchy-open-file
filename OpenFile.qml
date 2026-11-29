@@ -21,6 +21,8 @@ Item {
   readonly property string script: decodeURIComponent(Qt.resolvedUrl("open-file.sh").toString().replace(/^file:\/\//, ""))
   readonly property string scriptIndex: decodeURIComponent(Qt.resolvedUrl("index.sh").toString().replace(/^file:\/\//, ""))
   readonly property int limite: 200
+  // Lignes d'un fichier Markdown montrées dans le volet d'aperçu.
+  readonly property int lignesApercu: 80
 
   property bool opened: false
   property string filterText: ""
@@ -49,6 +51,11 @@ Item {
   property string apercuSource: ""
   property string apercuPour: ""
   property bool apercuEnAttente: false
+  // Texte mis en forme du fichier Markdown sélectionné : vide tant qu'il n'est pas lu.
+  property string texteApercu: ""
+  property string textePour: ""
+  property bool texteEnAttente: false
+  readonly property bool selectionEnTexte: selection !== null && Recherche.aTexte(selection.nom)
   // Vidéo ou morceau lu dans le volet d'aperçu : vide tant que Tab ne l'a pas demandé.
   property string lecturePour: ""
   property string lectureGenre: ""
@@ -262,10 +269,11 @@ Item {
   // pas une miniature par ligne traversée.
   function demanderApercu() {
     root.apercuSource = ""
+    root.texteApercu = ""
     root.lecturePour = ""
     delaiApercu.stop()
     if (!root.opened || !root.cheminSelection) return
-    if (Recherche.aMiniature(root.genreSelection)) delaiApercu.restart()
+    if (Recherche.aMiniature(root.genreSelection) || root.selectionEnTexte) delaiApercu.restart()
   }
 
   // Lance ou arrête la lecture de la vidéo ou du morceau sélectionné. Rien n'est lu sans
@@ -284,8 +292,32 @@ Item {
     return "file://" + String(chemin).split("/").map(encodeURIComponent).join("/")
   }
 
+  // Lit le début du fichier Markdown sélectionné. Le fichier est seulement lu, par le script ;
+  // Search.js en retire ensuite tout ce qui chargerait ou interpréterait autre chose que la
+  // mise en forme (images, HTML).
+  function lancerTexte() {
+    if (lectureTexte.running) {
+      root.texteEnAttente = true
+      return
+    }
+    root.texteEnAttente = false
+    root.textePour = root.cheminSelection
+    lectureTexte.command = ["bash", root.script, "--text", root.textePour]
+    lectureTexte.running = true
+  }
+
+  function texteRecu(texte) {
+    if (root.opened && root.textePour === root.cheminSelection)
+      root.texteApercu = Recherche.apercuMarkdown(texte, root.lignesApercu)
+  }
+
   function lancerApercu() {
-    if (!root.opened || !root.cheminSelection || !Recherche.aMiniature(root.genreSelection)) return
+    if (!root.opened || !root.cheminSelection) return
+    if (root.selectionEnTexte) {
+      root.lancerTexte()
+      return
+    }
+    if (!Recherche.aMiniature(root.genreSelection)) return
     if (miniature.running) {
       root.apercuEnAttente = true
       return
@@ -380,6 +412,15 @@ Item {
       onStreamFinished: root.apercuRecu(text)
     }
     onRunningChanged: if (!running && root.apercuEnAttente) root.lancerApercu()
+  }
+
+  Process {
+    id: lectureTexte
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.texteRecu(text)
+    }
+    onRunningChanged: if (!running && root.texteEnAttente && root.selectionEnTexte) root.lancerTexte()
   }
 
   Timer {
@@ -800,6 +841,25 @@ Item {
                 visible: status === Image.Ready && !root.videoEnLecture
               }
 
+              // Début d'un fichier Markdown, mis en forme ; ce qui dépasse du volet est coupé.
+              // Les liens ne sont pas actifs : Entrée ouvre le fichier.
+              Item {
+                anchors.fill: parent
+                clip: true
+                visible: root.texteApercu !== ""
+
+                Text {
+                  width: parent.width
+                  text: root.texteApercu
+                  textFormat: Text.MarkdownText
+                  wrapMode: Text.Wrap
+                  color: root.foreground
+                  linkColor: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+              }
+
               Loader {
                 id: lecteur
                 anchors.fill: parent
@@ -812,7 +872,7 @@ Item {
                 anchors.centerIn: parent
                 id: bigIcon
                 textFormat: Text.PlainText
-                visible: !thumbnail.visible && !root.videoEnLecture
+                visible: !thumbnail.visible && !root.videoEnLecture && root.texteApercu === ""
                 text: Recherche.icone(root.genreSelection)
                 color: root.foreground
                 opacity: root.audioEnLecture ? 0.9 : 0.35

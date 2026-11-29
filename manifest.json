@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "swald.files",
   "name": "Open a file",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "Sébastien Wald",
-  "description": "Document-first launcher: search every file in your home folder by name or by content, typos forgiven, and open it, with previews for images (HEIC included), PDFs, videos and audio",
+  "description": "Document-first launcher: search every file in your home folder by name or by content, typos forgiven, and open it, with previews for images (HEIC included), PDFs, videos, audio and Markdown",
   "kinds": [
     "overlay"
   ],

@@ -35,6 +35,7 @@ ouvre à la place son dossier dans Files.
   - première page des PDF ;
   - vidéos lues sans le son, en boucle ;
   - fichiers audio joués (pré-écoute), avec position et durée ;
+  - fichiers Markdown : leurs premières lignes, mises en forme (titres, listes, emphase) ;
   - tout fichier : nom, taille, date et dossier.
 - Une vidéo ou un morceau ne démarre que sur Tab, et s'arrête dès qu'on appuie de nouveau
   sur Tab, qu'on passe à autre chose ou qu'on ferme le panneau.
@@ -152,6 +153,12 @@ un bac à sable : pas de réseau, et du dossier personnel seulement le fichier a
 lecture) et le cache des miniatures. Sans lui, les outils tournent sans bac à sable. La
 vidéo et l'audio sont lus par le shell lui-même, hors de tout bac à sable : c'est pourquoi
 rien n'est lu avant un appui sur Tab.
+
+L'aperçu d'un fichier Markdown est dessiné par le shell lui-même : le texte est donc
+désamorcé avant. Aucune balise HTML ni aucune image incluse n'y survit (un caractère
+invisible est glissé après chaque `<` et dans `![`), si bien que rien n'est chargé, ni sur
+la machine ni sur le réseau ; les liens ne sont pas actifs. Seuls les 64 premiers ko et
+80 lignes sont lus.
 
 ## Index du contenu
 

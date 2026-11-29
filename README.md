@@ -30,6 +30,7 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
   - the first page of PDFs;
   - videos play muted, in a loop;
   - audio files play (a pre-listen), with position and duration;
+  - Markdown files show their first lines, formatted (headings, lists, emphasis);
   - any file: name, size, date and folder.
 - A video or an audio file only starts when you press Tab, and stops as soon as you press
   Tab again, move on or close the panel.
@@ -166,6 +167,11 @@ When `bwrap` is available, every thumbnail tool also runs in a sandbox: no netwo
 your home folder only the file being previewed (read-only) and the thumbnail cache. Without
 it the tools run unsandboxed. Video and audio are played by the shell itself, outside any
 sandbox, which is why nothing plays until you press Tab.
+
+A Markdown preview is drawn by the shell itself, so the text is defused first: no HTML tag
+and no embedded image survives (an invisible character is slipped after every `<` and
+inside `![`), which means nothing is fetched, locally or from the network; links are not
+active. Only the first 64 kB and 80 lines are read.
 
 ## Remove
 
