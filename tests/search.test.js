@@ -168,3 +168,48 @@ test('telechargements : réponse vide, dossier personnel ou hors du dossier pers
   assert.equal(R.telechargements('/maison/moi\n', '/maison/moi'), '~/Downloads')
   assert.equal(R.telechargements('/mnt/dl', '/maison/moi'), '~/Downloads')
 })
+
+// Fautes de frappe.
+test('tolerance : aucune faute sous 4 lettres, une de 4 à 7, deux à partir de 8', () => {
+  assert.equal(R.tolerance('abc'), 0)
+  assert.equal(R.tolerance('fact'), 1)
+  assert.equal(R.tolerance('facture'), 1)
+  assert.equal(R.tolerance('factures'), 2)
+})
+
+test('distance : insertion, suppression, substitution, inversion de voisines', () => {
+  assert.equal(R.distance('facture', 'factrue', 2), 1)
+  assert.equal(R.distance('rapport', 'raport', 2), 1)
+  assert.equal(R.distance('rapport', 'rapporte', 2), 1)
+  assert.equal(R.distance('chat', 'chot', 2), 1)
+  assert.equal(R.distance('abc', 'abc', 2), 0)
+})
+
+test('distance : au-delà du maximum, renvoie maximum + 1', () => {
+  assert.equal(R.distance('abc', 'xyz', 1), 2)
+  assert.equal(R.distance('a', 'abcdefgh', 2), 3)
+})
+
+test('filtrer : un mot introuvable tel quel est repris avec une faute tolérée', () => {
+  assert.deepEqual(noms(R.filtrer(entrees, 'raport', 10)), ['rapport.pdf'])
+  assert.deepEqual(noms(R.filtrer(entrees, 'evenemnt', 10)), ['Événement.odt'])
+})
+
+test('filtrer : la tolérance vaut aussi pour un mot en cours de frappe', () => {
+  assert.deepEqual(noms(R.filtrer(entrees, 'rapor', 10)), ['rapport.pdf'])
+})
+
+test('filtrer : un mot qui existe tel quel ne reçoit aucune tolérance', () => {
+  const deux = R.lire('2\t1\tnotes.txt\t~\n1\t1\tmotes.txt\t~\n')
+  assert.deepEqual(noms(R.filtrer(deux, 'notes', 10)), ['notes.txt'])
+  assert.deepEqual(noms(R.filtrer(entrees, 'rapp', 10)), ['rapport.pdf'])
+})
+
+test('filtrer : pas de tolérance pour un mot court ni pour un mot sans voisin', () => {
+  assert.equal(R.filtrer(entrees, 'imh', 10).total, 0)
+  assert.equal(R.filtrer(entrees, 'xyzw', 10).total, 0)
+})
+
+test('filtrer : un mot exact et un mot fautif se combinent', () => {
+  assert.deepEqual(noms(R.filtrer(entrees, 'documents raport', 10)), ['rapport.pdf'])
+})

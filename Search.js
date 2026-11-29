@@ -27,29 +27,96 @@ function lire(texte) {
   return entrees
 }
 
+// Nombre de fautes de frappe pardonnées à un mot : aucune sous 4 lettres, une de 4 à 7,
+// deux à partir de 8.
+function tolerance(mot) {
+  var n = String(mot).length
+  return n < 4 ? 0 : n < 8 ? 1 : 2
+}
+
+// Distance d'édition entre deux textes : insertions, suppressions, substitutions et
+// inversions de deux lettres voisines. Au-delà de « max », renvoie max + 1.
+function distance(a, b, max) {
+  a = String(a); b = String(b)
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  var avant = null, ligne = [], i, j
+  for (j = 0; j <= b.length; j++) ligne.push(j)
+  for (i = 1; i <= a.length; i++) {
+    var suivante = [i]
+    var plusPetit = i
+    for (j = 1; j <= b.length; j++) {
+      var cout = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1
+      var d = Math.min(ligne[j] + 1, suivante[j - 1] + 1, ligne[j - 1] + cout)
+      if (i > 1 && j > 1 && a.charAt(i - 1) === b.charAt(j - 2) && a.charAt(i - 2) === b.charAt(j - 1))
+        d = Math.min(d, avant[j - 2] + 1)
+      suivante.push(d)
+      if (d < plusPetit) plusPetit = d
+    }
+    // Une inversion peut encore gagner une faute sur la ligne suivante.
+    if (plusPetit > max + 1) return max + 1
+    avant = ligne
+    ligne = suivante
+  }
+  return Math.min(ligne[b.length], max + 1)
+}
+
+var SEPARATEURS = /[\s._\-\/\\()\[\]{},;:'"!?+=~@#&]+/
+
+// Vrai si « mot » ressemble, à sa tolérance près, à un des mots de « cle » (nom ou dossier
+// normalisé) ou à son début : « rapor » ressemble au début de « rapport ».
+function proche(mot, cle) {
+  var marge = tolerance(mot)
+  if (marge === 0) return false
+  var jetons = String(cle).split(SEPARATEURS)
+  for (var i = 0; i < jetons.length; i++) {
+    var jeton = jetons[i]
+    if (!jeton) continue
+    if (distance(mot, jeton, marge) <= marge) return true
+    for (var l = Math.max(1, mot.length - 1); l <= mot.length + 1 && l < jeton.length; l++)
+      if (distance(mot, jeton.slice(0, l), marge) <= marge) return true
+  }
+  return false
+}
+
 // Fichiers correspondant à la recherche, limités à « limite » lignes ; « total » compte tous
 // ceux qui correspondent. Chaque mot doit figurer dans le nom ou le dossier. Classement : les
 // noms qui commencent par le premier mot, puis ceux qui le contiennent, puis ceux trouvés par
-// leur dossier ; dans chaque groupe l'ordre de la liste (le plus récent d'abord) est gardé.
-// Sans recherche : les fichiers les plus récents.
+// leur dossier, enfin ceux trouvés malgré une faute de frappe ; dans chaque groupe l'ordre de
+// la liste (le plus récent d'abord) est gardé. Une faute n'est pardonnée qu'à un mot qui ne
+// figure tel quel dans aucun fichier. Sans recherche : les fichiers les plus récents.
 function filtrer(entrees, recherche, limite) {
   var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
   if (mots.length === 0) return { lignes: entrees.slice(0, limite), total: entrees.length }
 
-  var groupes = [[], [], []]
+  var i, j, e
+  var fautifs = []
+  for (j = 0; j < mots.length; j++) {
+    var present = tolerance(mots[j]) === 0
+    for (i = 0; i < entrees.length && !present; i++)
+      present = entrees[i].cleNom.indexOf(mots[j]) >= 0 || entrees[i].cleDossier.indexOf(mots[j]) >= 0
+    fautifs.push(!present)
+  }
+
+  var groupes = [[], [], [], []]
   var total = 0
-  for (var i = 0; i < entrees.length; i++) {
-    var e = entrees[i]
-    var garde = true
-    for (var j = 0; j < mots.length && garde; j++)
-      garde = e.cleNom.indexOf(mots[j]) >= 0 || e.cleDossier.indexOf(mots[j]) >= 0
+  for (i = 0; i < entrees.length; i++) {
+    e = entrees[i]
+    var garde = true, pardonne = false
+    for (j = 0; j < mots.length && garde; j++) {
+      if (fautifs[j]) {
+        garde = proche(mots[j], e.cleNom) || proche(mots[j], e.cleDossier)
+        pardonne = pardonne || garde
+      } else {
+        garde = e.cleNom.indexOf(mots[j]) >= 0 || e.cleDossier.indexOf(mots[j]) >= 0
+      }
+    }
     if (!garde) continue
     total++
     var place = e.cleNom.indexOf(mots[0])
-    var rang = place === 0 ? 0 : place > 0 ? 1 : 2
+    var rang = pardonne ? 3 : place === 0 ? 0 : place > 0 ? 1 : 2
     if (groupes[rang].length < limite) groupes[rang].push(e)
   }
-  return { lignes: groupes[0].concat(groupes[1], groupes[2]).slice(0, limite), total: total }
+  return { lignes: groupes[0].concat(groupes[1], groupes[2], groupes[3]).slice(0, limite), total: total }
 }
 
 // Chemin complet d'une entrée, « maison » étant le dossier personnel.
