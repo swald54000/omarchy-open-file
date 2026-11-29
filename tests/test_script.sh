@@ -227,6 +227,17 @@ PATH="$faux:$PATH" "$script" --open "$maison/racine.md"
 verifier "usage : journal ramené à ses 1000 dernières lignes, plus la nouvelle" test "$(wc -l <"$journal")" -eq 1001
 verifier "usage : la dernière ouverture est gardée" grep -Eq "^[0-9]{9,}"$'\t'"$maison/racine.md\$" <(tail -1 "$journal")
 
+# Texte d'un fichier pour l'aperçu : le début seulement, et seulement si c'est du texte.
+printf '# Titre\n\nDu texte accentué : été.\n' >"$maison/Documents/note.md"
+verifier "text : le contenu du fichier" test "$("$script" --text "$maison/Documents/note.md")" = "$(cat "$maison/Documents/note.md")"
+{ yes "ligne de remplissage" | head -c 200000; } >"$maison/Documents/long.md"
+verifier "text : 64 ko au plus" test "$("$script" --text "$maison/Documents/long.md" | wc -c)" -le 65536
+printf 'binaire\0\1\2\n' >"$maison/Documents/faux.md"
+verifier "text : fichier binaire → rien" test -z "$("$script" --text "$maison/Documents/faux.md" | tr -d '\0')"
+printf 'caf\xe9 cr\xc3\xa8me\n' >"$maison/Documents/latin.md"
+verifier "text : octets hors UTF-8 retirés" test "$("$script" --text "$maison/Documents/latin.md")" = "caf crème"
+verifier "text : fichier absent → rien, sans erreur" test -z "$("$script" --text "$maison/absent.md")"
+
 "$script" --inconnu >/dev/null 2>&1
 verifier "option inconnue → code 2" test $? -eq 2
 "$script" >/dev/null 2>&1

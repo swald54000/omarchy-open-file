@@ -316,3 +316,40 @@ test('fusionner : sortie vide ou sans première ligne → rien d\'ajouté, rien 
   assert.equal(r.restants, 0)
   assert.equal(r.ajoutes, 0)
 })
+
+// Aperçu des fichiers Markdown.
+test('aTexte : les fichiers Markdown ont un aperçu de leur texte', () => {
+  assert.equal(R.aTexte('LISEZ-MOI.md'), true)
+  assert.equal(R.aTexte('notes.MARKDOWN'), true)
+  assert.equal(R.aTexte('notes.txt'), false)
+  assert.equal(R.aTexte('md'), false)
+})
+
+test('apercuMarkdown : le texte ordinaire est gardé tel quel', () => {
+  const texte = '# Titre\n\nUn **mot** et un [lien](https://exemple.org).\n\n- un\n- deux\n'
+  assert.equal(R.apercuMarkdown(texte, 100), texte)
+})
+
+// Z = espace sans chasse : invisible à l'affichage, il empêche « < » d'ouvrir une balise et
+// « ![ » d'inclure une image, y compris dans les blocs de code (qui restent lisibles).
+const Z = '\u200B'
+
+test('apercuMarkdown : une image n\'est pas chargée, son lien reste lisible', () => {
+  assert.equal(R.apercuMarkdown('![logo](https://exemple.org/suivi.png)', 100), `!${Z}[logo](https://exemple.org/suivi.png)`)
+  assert.equal(R.apercuMarkdown('![logo][ref]', 100), `!${Z}[logo][ref]`)
+})
+
+test('apercuMarkdown : aucun chevron ne peut ouvrir une balise HTML', () => {
+  assert.equal(R.apercuMarkdown('<img src="https://exemple.org/x.png">', 100), `<${Z}img src="https://exemple.org/x.png">`)
+  assert.equal(R.apercuMarkdown('a </div> <!-- x --> <?php', 100), `a <${Z}/div> <${Z}!-- x --> <${Z}?php`)
+  assert.equal(R.apercuMarkdown('`<b>` et ```\n<i>', 100), `\`<${Z}b>\` et \`\`\`\n<${Z}i>`)
+  assert.equal(R.apercuMarkdown('<<img>', 100).indexOf('<i'), -1)
+})
+
+test('apercuMarkdown : limité à un nombre de lignes, bloc de code refermé', () => {
+  assert.equal(R.apercuMarkdown('a\nb\nc\nd', 2), 'a\nb\n\n…')
+  assert.equal(R.apercuMarkdown('```\nx\ny\n```', 2), '```\nx\n```\n\n…')
+  assert.equal(R.apercuMarkdown('~~~\nx\n~~~\ny\nz', 4), '~~~\nx\n~~~\ny\n\n…')
+  assert.equal(R.apercuMarkdown('a\nb\n', 2), 'a\nb\n')
+  assert.equal(R.apercuMarkdown('', 10), '')
+})

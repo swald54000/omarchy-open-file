@@ -351,3 +351,32 @@ function fusionner(lignesNom, texte, parCle, limite) {
   }
   return { lignes: lignes, restants: restants, ajoutes: ajoutes }
 }
+
+// Fichiers dont le volet d'aperçu montre le texte mis en forme : le Markdown.
+function aTexte(nom) {
+  var ext = extension(nom)
+  return ext === "md" || ext === "markdown"
+}
+
+// Texte Markdown prêt à être affiché dans le panneau, limité à « lignesMax » lignes. Le
+// fichier vient de n'importe où et l'affichage se fait dans le shell : rien ne doit être
+// chargé ni interprété au-delà de la mise en forme. Un espace sans chasse, invisible, est
+// glissé après chaque « < » (plus aucune balise HTML possible, donc aucune image ni aucun
+// contenu distant) et entre « ! » et « [ » (une image incluse devient un simple lien).
+function apercuMarkdown(texte, lignesMax) {
+  var lignes = String(texte || "").replace(/</g, "<​").replace(/!\[/g, "!​[").split("\n")
+  // « a\nb\n » compte deux lignes : le saut final n'en ouvre pas une troisième.
+  var complet = lignes.length <= lignesMax || (lignes.length === lignesMax + 1 && lignes[lignesMax] === "")
+  if (complet) return lignes.join("\n")
+
+  // Coupé au milieu d'un bloc de code : il est refermé, pour que la suite s'affiche bien.
+  var gardees = lignes.slice(0, lignesMax), ouvert = ""
+  for (var i = 0; i < gardees.length; i++) {
+    var cloture = /^ {0,3}(```|~~~)/.exec(gardees[i])
+    if (!cloture) continue
+    if (ouvert === "") ouvert = cloture[1]
+    else if (ouvert === cloture[1]) ouvert = ""
+  }
+  if (ouvert !== "") gardees.push(ouvert)
+  return gardees.join("\n") + "\n\n…"
+}

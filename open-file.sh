@@ -8,6 +8,8 @@
 #                                    date (s) TAB taille (octets) TAB nom TAB dossier (~/…)
 #   open-file.sh --preview <fichier> affiche le chemin d'une miniature PNG (image, PDF,
 #                                    vidéo), ou rien si le fichier n'en a pas
+#   open-file.sh --text <fichier>    affiche le début du fichier (64 ko au plus) si c'est du
+#                                    texte, pour l'aperçu des fichiers Markdown ; sinon rien
 #   open-file.sh --open <fichier>    ouvre le fichier avec son application, et le note dans
 #                                    le journal d'usage
 #   open-file.sh --usage             affiche le journal d'usage : une ligne par ouverture,
@@ -145,6 +147,17 @@ apercu() {
   fi
 }
 
+# Début du texte de $1 pour le volet d'aperçu : 64 ko au plus, rien si le fichier contient
+# des octets nuls (ce n'est pas du texte) ; ce qui n'est pas de l'UTF-8 est retiré. Aucun
+# décodeur n'intervient : le fichier est seulement lu.
+texte() {
+  local fichier=$1
+  [[ -f $fichier && -r $fichier ]] || return 0
+  # grep -I tient pour binaire, donc sans correspondance, ce qui contient un octet nul.
+  head -c 65536 -- "$fichier" | LC_ALL=C grep -Iq . || return 0
+  head -c 65536 -- "$fichier" | iconv -f utf-8 -t utf-8 -c 2>/dev/null || true
+}
+
 # Le corps d'une notification est lu comme du balisage : un nom de fichier n'y écrit pas
 # de lien ni de mise en forme.
 prevenir() {
@@ -252,6 +265,9 @@ case ${1:-} in
   --preview)
     apercu "${2:?missing file}"
     ;;
+  --text)
+    texte "${2:?missing file}"
+    ;;
   --open)
     ouvrir "${2:?missing file}"
     ;;
@@ -268,7 +284,7 @@ case ${1:-} in
     demander "${2:?missing file}" "${3:?missing instruction}"
     ;;
   *)
-    echo "Usage: open-file.sh --list | --usage | --preview <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
+    echo "Usage: open-file.sh --list | --usage | --preview <file> | --text <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
     exit 2
     ;;
 esac
