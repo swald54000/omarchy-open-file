@@ -62,20 +62,69 @@ function distance(a, b, max) {
 
 var SEPARATEURS = /[\s._\-\/\\()\[\]{},;:'"!?+=~@#&]+/
 
+// Vrai si « mot » ressemble, à « marge » fautes près, à « jeton » ou à son début : « rapor »
+// ressemble au début de « rapport ». La première lettre doit être la bonne (ou inversée avec
+// la deuxième) : c'est la faute la plus rare, et l'exiger écarte presque tout sans calcul.
+function ressemble(mot, jeton, marge) {
+  var m = mot.length
+  if (marge === 0 || jeton.length < m - marge) return false
+  var p = mot.charAt(0)
+  if (p !== jeton.charAt(0) && !(p === jeton.charAt(1) && mot.charAt(1) === jeton.charAt(0))) return false
+  // Une seule table : sa dernière ligne donne la distance à chaque début du jeton.
+  var b = jeton.length > m + marge ? jeton.slice(0, m + marge) : jeton
+  var avant = null, ligne = [], i, j
+  for (j = 0; j <= b.length; j++) ligne.push(j)
+  for (i = 1; i <= m; i++) {
+    var suivante = [i]
+    for (j = 1; j <= b.length; j++) {
+      var cout = mot.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1
+      var d = Math.min(ligne[j] + 1, suivante[j - 1] + 1, ligne[j - 1] + cout)
+      if (i > 1 && j > 1 && mot.charAt(i - 1) === b.charAt(j - 2) && mot.charAt(i - 2) === b.charAt(j - 1))
+        d = Math.min(d, avant[j - 2] + 1)
+      suivante.push(d)
+    }
+    avant = ligne
+    ligne = suivante
+  }
+  for (j = Math.max(1, m - marge); j <= b.length; j++)
+    if (ligne[j] <= marge) return true
+  return false
+}
+
 // Vrai si « mot » ressemble, à sa tolérance près, à un des mots de « cle » (nom ou dossier
-// normalisé) ou à son début : « rapor » ressemble au début de « rapport ».
+// normalisé) ou à son début.
 function proche(mot, cle) {
   var marge = tolerance(mot)
-  if (marge === 0) return false
   var jetons = String(cle).split(SEPARATEURS)
-  for (var i = 0; i < jetons.length; i++) {
-    var jeton = jetons[i]
-    if (!jeton) continue
-    if (distance(mot, jeton, marge) <= marge) return true
-    for (var l = Math.max(1, mot.length - 1); l <= mot.length + 1 && l < jeton.length; l++)
-      if (distance(mot, jeton.slice(0, l), marge) <= marge) return true
-  }
+  for (var i = 0; i < jetons.length; i++)
+    if (jetons[i] && ressemble(mot, jetons[i], marge)) return true
   return false
+}
+
+// Mots distincts des noms et des dossiers de la liste, calculés à la première faute de
+// frappe et gardés avec la liste ; chaque entrée garde aussi les siens (« jetons »). Chercher
+// un mot fautif revient alors à le comparer une fois à chaque mot distinct, pas à chaque
+// fichier.
+function vocabulaire(entrees) {
+  if (entrees.vocabulaire) return entrees.vocabulaire
+  var vus = {}, parDossier = {}
+  for (var i = 0; i < entrees.length; i++) {
+    var e = entrees[i]
+    var duDossier = parDossier[e.cleDossier]
+    if (!duDossier) duDossier = parDossier[e.cleDossier] = e.cleDossier.split(SEPARATEURS).filter(function(t) { return t })
+    e.jetons = e.cleNom.split(SEPARATEURS).filter(function(t) { return t }).concat(duDossier)
+    for (var k = 0; k < e.jetons.length; k++) vus[e.jetons[k]] = true
+  }
+  entrees.vocabulaire = Object.keys(vus)
+  return entrees.vocabulaire
+}
+
+// Mots de la liste qui ressemblent à « mot », sous forme d'ensemble (objet).
+function voisins(mot, entrees) {
+  var marge = tolerance(mot), mots = vocabulaire(entrees), proches = {}
+  for (var i = 0; i < mots.length; i++)
+    if (ressemble(mot, mots[i], marge)) proches[mots[i]] = true
+  return proches
 }
 
 // Fichiers correspondant à la recherche, limités à « limite » lignes ; « total » compte tous
@@ -98,13 +147,15 @@ function filtrer(entrees, recherche, limite) {
   }
 
   var groupes = [[], [], [], []]
-  var total = 0
+  var total = 0, k
   for (i = 0; i < entrees.length; i++) {
     e = entrees[i]
     var garde = true, pardonne = false
     for (j = 0; j < mots.length && garde; j++) {
       if (fautifs[j]) {
-        garde = proche(mots[j], e.cleNom) || proche(mots[j], e.cleDossier)
+        if (fautifs[j] === true) fautifs[j] = voisins(mots[j], entrees)
+        garde = false
+        for (k = 0; k < e.jetons.length && !garde; k++) garde = fautifs[j][e.jetons[k]] === true
         pardonne = pardonne || garde
       } else {
         garde = e.cleNom.indexOf(mots[j]) >= 0 || e.cleDossier.indexOf(mots[j]) >= 0
