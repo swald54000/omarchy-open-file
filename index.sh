@@ -7,6 +7,10 @@
 #   index.sh --update   met l'index à jour d'après « open-file.sh --list » : retire les
 #                       fichiers disparus ou modifiés, lit le texte des nouveaux. Une seule
 #                       mise à jour à la fois ; elle peut finir après la fermeture du panneau.
+#   index.sh --search <mot>…
+#                       cherche les mots (déjà en minuscules et sans accents) dans le texte
+#                       des fichiers. Première ligne : « # TAB fichiers restant à indexer » ;
+#                       puis, par pertinence, « nom TAB dossier (~/…) TAB extrait ».
 #
 # Sans sqlite3, rien n'est fait et rien n'échoue.
 
@@ -188,12 +192,103 @@ SQL
   done
 }
 
+# Nombre de fautes de frappe pardonnées à un mot : comme tolerance dans Search.js.
+tolerance() {
+  if ((${#1} < 4)); then
+    echo 0
+  elif ((${#1} < 8)); then
+    echo 1
+  else
+    echo 2
+  fi
+}
+
+# Jusqu'à trois termes de l'index proches du mot $1 à $2 fautes près, entre guillemets et
+# réunis par OR ; rien s'il n'y en a pas. Même règle que ressemble dans Search.js : la
+# première lettre est la bonne (ou inversée avec la deuxième), et le mot peut ressembler au
+# début d'un terme. À distance égale, le terme présent dans le plus de fichiers l'emporte.
+termes_proches() {
+  local mot=$1 marge=$2 premiere=${1:0:1} deuxieme=${1:1:1}
+  sqlite3 -readonly -separator $'\t' "$base" \
+    "SELECT term, doc FROM mots
+     WHERE (term GLOB '$premiere*' OR term GLOB '$deuxieme*') AND length(term) >= ${#mot} - $marge" 2>/dev/null |
+    awk -F'\t' -v mot="$mot" -v marge="$marge" '
+      function min(a, b) { return a < b ? a : b }
+      # Distance du mot au début le plus ressemblant du terme (voir Search.js).
+      function ecart(terme,    m, b, n, i, j, cout, d, meilleur) {
+        m = length(mot)
+        b = substr(terme, 1, m + marge)
+        n = length(b)
+        for (j = 0; j <= n; j++) T[0, j] = j
+        for (i = 1; i <= m; i++) {
+          T[i, 0] = i
+          for (j = 1; j <= n; j++) {
+            cout = substr(mot, i, 1) == substr(b, j, 1) ? 0 : 1
+            d = min(min(T[i - 1, j] + 1, T[i, j - 1] + 1), T[i - 1, j - 1] + cout)
+            if (i > 1 && j > 1 && substr(mot, i, 1) == substr(b, j - 1, 1) && substr(mot, i - 1, 1) == substr(b, j, 1))
+              d = min(d, T[i - 2, j - 2] + 1)
+            T[i, j] = d
+          }
+        }
+        meilleur = marge + 1
+        for (j = (m - marge > 1 ? m - marge : 1); j <= n; j++) meilleur = min(meilleur, T[m, j])
+        return meilleur
+      }
+      NF == 2 && $1 !~ /["\047]/ {
+        p = substr(mot, 1, 1)
+        if (p != substr($1, 1, 1) && !(p == substr($1, 2, 1) && substr(mot, 2, 1) == substr($1, 1, 1))) next
+        e = ecart($1)
+        if (e <= marge) print e "\t" $2 "\t" $1
+      }' |
+    sort -t $'\t' -k1,1n -k2,2nr | head -n 3 | cut -f3 |
+    awk '{ printf "%s\"%s\"", (NR > 1 ? " OR " : ""), $0 }'
+}
+
+chercher() {
+  local mot requete="" marge proches
+
+  if ! command -v sqlite3 >/dev/null || [[ ! -r $base ]]; then
+    printf '#\t0\n'
+    return 0
+  fi
+  printf '#\t%s\n' "$(sqlite3 -readonly "$base" "SELECT count(*) FROM fichiers WHERE fait = 0" 2>/dev/null || echo 0)"
+
+  for mot in "$@"; do
+    # Seuls des lettres et des chiffres entrent dans la requête : ni guillemet ni opérateur.
+    mot=${mot,,}
+    mot=${mot//[^[:alnum:]]/}
+    [[ -n $mot ]] || continue
+    marge=$(tolerance "$mot")
+    if ((marge > 0)) && [[ -z $(sqlite3 -readonly "$base" \
+      "SELECT 1 FROM mots WHERE term >= '$mot' AND term < '$mot' || char(1114111) LIMIT 1" 2>/dev/null) ]]; then
+      # Le mot ne commence aucun terme de l'index : il est pris pour une faute de frappe.
+      proches=$(termes_proches "$mot" "$marge")
+      [[ -n $proches ]] || return 0
+      requete+="${requete:+ AND }($proches)"
+    else
+      requete+="${requete:+ AND }\"$mot\"*"
+    fi
+  done
+  [[ -n $requete ]] || return 0
+
+  # L'extrait tient sur une ligne et reste court, même autour d'un mot interminable.
+  sqlite3 -readonly -separator $'\t' "$base" \
+    "SELECT f.nom, f.dossier,
+       substr(replace(replace(replace(snippet(textes, 0, '', '', '…', 12), char(9), ' '), char(10), ' '), char(13), ' '), 1, 300)
+     FROM textes JOIN fichiers f ON f.id = textes.rowid
+     WHERE textes MATCH '$requete' ORDER BY rank LIMIT 50" 2>/dev/null || true
+}
+
 case ${1:-} in
   --update)
     mettre_a_jour
     ;;
+  --search)
+    shift
+    chercher "$@"
+    ;;
   *)
-    echo "Usage: index.sh --update" >&2
+    echo "Usage: index.sh --update | --search <word>…" >&2
     exit 2
     ;;
 esac

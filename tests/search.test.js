@@ -261,3 +261,58 @@ test('filtrer : un fichier utilisé n\'est pas coupé par la limite', () => {
   const r = R.filtrer(entrees, 'img', 1, { '~/Pictures/img_ancien.jpg': 1 })
   assert.deepEqual(noms(r), ['img_ancien.jpg'])
 })
+
+// Recherche dans le contenu.
+test('motsContenu : mots normalisés, rien si aucun mot n\'a trois lettres', () => {
+  assert.deepEqual(Array.from(R.motsContenu('La Facture')), ['la', 'facture'])
+  assert.deepEqual(Array.from(R.motsContenu('ab cd')), [])
+  assert.deepEqual(Array.from(R.motsContenu('  ')), [])
+  assert.deepEqual(Array.from(R.motsContenu('Événement')), ['evenement'])
+})
+
+const parCle = R.indexer(entrees)
+const sortieIndex = [
+  '#\t12',
+  'rapport.pdf\t~/Documents/img\t… le total de la facture …',
+  'notes.txt\t~\tune note sur la facture',
+  'disparu.txt\t~/Documents\tun fichier qui n\'est plus dans la liste',
+  'ligne mal formée',
+  'Événement.odt\t~/Documents\tfacture de la salle'
+].join('\n') + '\n'
+
+test('indexer : une entrée par clé', () => {
+  assert.equal(parCle['~/Documents/img/rapport.pdf'].nom, 'rapport.pdf')
+  assert.equal(parCle['~/notes.txt'].taille, 10)
+})
+
+test('fusionner : les fichiers trouvés par leur contenu suivent ceux trouvés par leur nom', () => {
+  const parNom = R.filtrer(entrees, 'rapport', 10).lignes
+  const r = R.fusionner(parNom, sortieIndex, parCle, 10)
+  assert.deepEqual(noms(r), ['rapport.pdf', 'notes.txt', 'Événement.odt'])
+  assert.equal(r.lignes[0].extrait, undefined)
+  assert.equal(r.lignes[1].extrait, 'une note sur la facture')
+  assert.equal(r.lignes[1].dossier, '~')
+  assert.equal(r.lignes[2].date, 90)
+  assert.equal(r.ajoutes, 2)
+  assert.equal(r.restants, 12)
+})
+
+test('fusionner : un fichier absent de la liste n\'apparaît pas', () => {
+  const r = R.fusionner([], sortieIndex, parCle, 10)
+  assert.equal(noms(r).indexOf('disparu.txt'), -1)
+  assert.equal(r.ajoutes, 3)
+})
+
+test('fusionner : respecte la limite et ne modifie pas les entrées de la liste', () => {
+  const r = R.fusionner([], sortieIndex, parCle, 2)
+  assert.deepEqual(noms(r), ['rapport.pdf', 'notes.txt'])
+  assert.equal(parCle['~/notes.txt'].extrait, undefined)
+})
+
+test('fusionner : sortie vide ou sans première ligne → rien d\'ajouté, rien en attente', () => {
+  const parNom = R.filtrer(entrees, 'rapport', 10).lignes
+  const r = R.fusionner(parNom, '', parCle, 10)
+  assert.deepEqual(noms(r), ['rapport.pdf'])
+  assert.equal(r.restants, 0)
+  assert.equal(r.ajoutes, 0)
+})

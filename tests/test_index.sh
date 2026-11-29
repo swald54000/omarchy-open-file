@@ -157,6 +157,32 @@ wait
 "$script" --update
 verifier "verrou libéré : la mise à jour suivante rattrape" test "$(ou dahlia)" = "verrou.txt"
 
+# Recherche dans l'index : « # TAB restants », puis « nom TAB dossier TAB extrait ».
+s() { "$script" --search "$@"; }
+resultats() { s "$@" | tail -n +2 | cut -f1 | paste -sd,; }
+verifier "search : première ligne = fichiers restant à indexer" test "$(s hippocampe | head -1)" = "#"$'\t'"0"
+verifier "search : nom, dossier et extrait" grep -Eq "^facture\.pdf"$'\t'"~/Documents"$'\t'".*hippocampe" <(s hippocampe)
+verifier "search : trois champs par ligne" test -z "$(s lexique | tail -n +2 | awk -F'\t' 'NF != 3')"
+verifier "search : début de mot" test "$(resultats hippoc)" = "facture.pdf"
+verifier "search : accents ignorés" test "$(resultats camelia)" = "jardin.md"
+verifier "search : faute de frappe corrigée d'après le vocabulaire" test "$(resultats hippocapme)" = "facture.pdf" -a "$(resultats factrue)" = "facture.pdf"
+verifier "search : tous les mots exigés" test "$(resultats facture hippocampe)" = "facture.pdf" -a -z "$(resultats facture pivoine)"
+verifier "search : mot inconnu et sans voisin → rien" test -z "$(resultats zzzzqqqq)"
+if command -v zip >/dev/null && command -v unzip >/dev/null; then
+  verifier "search : extrait borné même pour un mot interminable" test "$(s aaaa | tail -n +2 | wc -c)" -lt 2000
+fi
+for hostile in '"' 'a"b*' 'AND' '-x (' "'; DROP TABLE fichiers;--" 'NEAR(' '*' '%' '\'; do
+  sortie=$(s "$hostile" 2>&1)
+  code=$?
+  verifier "search : « $hostile » → ni erreur ni sortie parasite" test "$code" -eq 0 -a "$(head -1 <<<"$sortie")" = "#"$'\t'"0" -a -z "$(tail -n +2 <<<"$sortie" | awk -F'\t' 'NF != 3')"
+done
+verifier "search : base intacte après les recherches hostiles" test "$(q "SELECT count(*) > 0 FROM fichiers")" = "1"
+verifier "search : sans mot → première ligne seule" test "$(s)" = "#"$'\t'"0" -a "$(s '' ' ')" = "#"$'\t'"0"
+q "UPDATE fichiers SET fait=0 WHERE nom='nouveau.txt'"
+verifier "search : compte les fichiers restant à indexer" test "$(s pivoine | head -1)" = "#"$'\t'"1"
+q "UPDATE fichiers SET fait=1 WHERE nom='nouveau.txt'"
+verifier "search : sans base → première ligne seule, code 0" test "$(XDG_CACHE_HOME="$maison/.cache-vide" "$script" --search pivoine)" = "#"$'\t'"0"
+
 # Sans sqlite3 : rien, sans erreur.
 sans="$maison/.sans-sqlite"
 mkdir -p "$sans"
@@ -164,6 +190,7 @@ for outil in bash dirname; do ln -s "$(command -v "$outil")" "$sans/$outil"; don
 XDG_CACHE_HOME="$maison/.cache-vide" PATH="$sans" "$script" --update
 code=$?
 verifier "sans sqlite3 : code 0, pas de base" test "$code" -eq 0 -a ! -e "$maison/.cache-vide/swald.files/index"
+verifier "sans sqlite3 : la recherche rend sa première ligne seule" test "$(PATH="$sans" "$script" --search pivoine)" = "#"$'\t'"0"
 
 "$script" --inconnu >/dev/null 2>&1
 verifier "option inconnue → code 2" test $? -eq 2

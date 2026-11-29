@@ -306,3 +306,48 @@ function aConfirmer(dossier, dossierTelechargements) {
   if (t === "" || t === "~") return false
   return dossier === t || String(dossier).indexOf(t + "/") === 0
 }
+
+// Mots à chercher dans le contenu des fichiers (« index.sh --search »), normalisés ; aucun
+// si la recherche n'a pas au moins un mot de trois lettres : trop de fichiers répondraient.
+function motsContenu(recherche) {
+  var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
+  for (var i = 0; i < mots.length; i++)
+    if (mots[i].length >= 3) return mots
+  return []
+}
+
+// Les entrées de la liste rangées par clé, pour retrouver celles que nomme l'index.
+function indexer(entrees) {
+  var parCle = {}
+  for (var i = 0; i < entrees.length; i++) parCle[cle(entrees[i])] = entrees[i]
+  return parCle
+}
+
+// Ajoute aux fichiers trouvés par leur nom (« lignesNom ») ceux que l'index a trouvés par
+// leur contenu. « texte » est la sortie de « index.sh --search » : une première ligne
+// « # TAB fichiers restant à indexer », puis « nom TAB dossier TAB extrait ». Un fichier déjà
+// présent, ou absent de la liste (« parCle », voir indexer : l'index peut être en retard sur
+// le disque), n'est pas ajouté. Les lignes ajoutées sont des copies portant l'extrait.
+function fusionner(lignesNom, texte, parCle, limite) {
+  var lignes = lignesNom.slice(0, limite)
+  var presents = {}, restants = 0, ajoutes = 0, i
+  for (i = 0; i < lignes.length; i++) presents[cle(lignes[i])] = true
+
+  var recues = String(texte || "").split("\n")
+  for (i = 0; i < recues.length; i++) {
+    var champs = recues[i].split("\t")
+    if (champs[0] === "#" && champs.length === 2) {
+      restants = parseInt(champs[1], 10) || 0
+      continue
+    }
+    if (champs.length !== 3 || lignes.length >= limite) continue
+    var nom = champs[1] + "/" + champs[0]
+    var e = parCle[nom]
+    if (!e || presents[nom]) continue
+    presents[nom] = true
+    lignes.push({ date: e.date, taille: e.taille, nom: e.nom, dossier: e.dossier,
+      cleNom: e.cleNom, cleDossier: e.cleDossier, extrait: champs[2] })
+    ajoutes++
+  }
+  return { lignes: lignes, restants: restants, ajoutes: ajoutes }
+}
