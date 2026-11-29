@@ -25,6 +25,10 @@ Item {
   readonly property int lignesApercu: 80
 
   property bool opened: false
+  // Dernière position connue du pointeur dans la liste ; -1 tant qu'il n'y a pas bougé
+  // depuis l'ouverture.
+  property real pointeurX: -1
+  property real pointeurY: -1
   property string filterText: ""
   property int selectedIndex: 0
 
@@ -102,6 +106,8 @@ Item {
     root.filterText = root.rechercheDemandee(payloadJson)
     // L'état de l'indexation date de la dernière recherche : il est redemandé avec la suivante.
     root.restants = 0
+    root.pointeurX = -1
+    root.pointeurY = -1
     root.selectedIndex = 0
     root.rebuildDisplay()
     lecture.running = true
@@ -642,8 +648,17 @@ Item {
                   anchors.fill: parent
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
-                  // Un vrai déplacement du pointeur, pas la liste qui défile dessous.
-                  onPositionChanged: root.selectedIndex = row.index
+                  // Un vrai déplacement du pointeur seulement : ni la liste qui défile
+                  // dessous, ni une ligne qui apparaît sous un pointeur immobile (les
+                  // résultats trouvés par le contenu arrivent après coup).
+                  onPositionChanged: function(mouse) {
+                    var p = mapToItem(listPane, mouse.x, mouse.y)
+                    var immobile = p.x === root.pointeurX && p.y === root.pointeurY
+                    var connu = root.pointeurX >= 0
+                    root.pointeurX = p.x
+                    root.pointeurY = p.y
+                    if (connu && !immobile) root.selectedIndex = row.index
+                  }
                   onClicked: root.activateIndex(row.index)
                 }
               }
