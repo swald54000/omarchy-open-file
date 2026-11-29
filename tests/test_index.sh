@@ -1,0 +1,176 @@
+#!/bin/bash
+
+# Tests de index.sh (index du contenu) sur un dossier personnel factice.
+# Lancer : tests/test_index.sh
+
+set -uo pipefail
+
+ici=$(cd "$(dirname "$0")" && pwd)
+script="$ici/../index.sh"
+echecs=0
+
+verifier() {
+  local titre=$1
+  shift
+  if "$@"; then
+    echo "ok   $titre"
+  else
+    echo "ÉCHEC $titre"
+    echecs=$((echecs + 1))
+  fi
+}
+
+if ! command -v sqlite3 >/dev/null; then
+  echo "saut : sqlite3 absent, pas d'index du contenu"
+  exit 0
+fi
+
+maison=$(mktemp -d)
+trap 'rm -rf "$maison"' EXIT
+export HOME="$maison" XDG_CACHE_HOME="$maison/.cache" XDG_CONFIG_HOME="$maison/.config" XDG_STATE_HOME="$maison/.etat"
+base="$XDG_CACHE_HOME/swald.files/index/index.db"
+
+# Réponse de la base à une requête ; rien si la base n'existe pas.
+q() { [[ -f $base ]] && sqlite3 "$base" "$1"; }
+# Nombre de fichiers dont le texte contient le mot $1.
+trouve() { q "SELECT count(*) FROM textes WHERE textes MATCH '\"$1\"'"; }
+# Nom du fichier dont le texte contient le mot $1.
+ou() { q "SELECT nom FROM fichiers WHERE id IN (SELECT rowid FROM textes WHERE textes MATCH '\"$1\"')"; }
+
+mkdir -p "$maison"/{Documents,Downloads,.secret,projet/node_modules/x}
+echo "Le rhododendron fleurit au printemps." >"$maison/Documents/jardin.md"
+echo "Événement prévu à Épinal." >"$maison/Documents/agenda.txt"
+echo "motcache" >"$maison/.secret/prive.txt"
+echo "motexclu" >"$maison/projet/node_modules/x/index.js"
+bizarre="$maison/Documents/l'été \"à 100%\" \$x.txt"
+echo "Un coquelicot dans un nom bizarre." >"$bizarre"
+printf 'binaire\0\1\2 motbinaire\n' >"$maison/Documents/faux.txt"
+{ yes "lexique ordinaire" | head -c 3000000; echo " motdelafin"; } >"$maison/Documents/gros.txt"
+
+# PDF minimal avec une ligne de texte (pdftotext reconstruit la table des objets).
+cat >"$maison/Documents/facture.pdf" <<'PDF'
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+4 0 obj << /Length 52 >>
+stream
+BT /F1 18 Tf 20 50 Td (Facture hippocampe) Tj ET
+endstream
+endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+trailer << /Root 1 0 R >>
+%%EOF
+PDF
+
+# Documents bureautiques : des archives zip avec leur XML.
+if command -v zip >/dev/null; then
+  atelier=$(mktemp -d)
+  mkdir -p "$atelier/word"
+  printf '<office:document-content><text:p>Un <text:span>ornithorynque</text:span> &amp; son ami</text:p></office:document-content>' >"$atelier/content.xml"
+  (cd "$atelier" && zip -q "$maison/Documents/lettre.odt" content.xml)
+  printf '<w:document><w:p><w:t>Contrat du tamanoir</w:t></w:p></w:document>' >"$atelier/word/document.xml"
+  (cd "$atelier" && zip -q "$maison/Documents/contrat.docx" word/document.xml)
+  # « Bombe » : 50 Mo de zéros dans quelques kilo-octets.
+  head -c 50000000 /dev/zero | tr '\0' 'a' >"$atelier/content.xml"
+  (cd "$atelier" && zip -q "$maison/Downloads/bombe.odt" content.xml)
+  rm -rf "$atelier"
+fi
+
+# Image de texte pour l'OCR.
+ocr=non
+if command -v magick >/dev/null && command -v tesseract >/dev/null &&
+  tesseract --list-langs 2>/dev/null | grep -qxE 'fra|eng'; then
+  magick -size 1600x400 xc:white -attenuate 0.2 +noise Gaussian -fill black -pointsize 120 \
+    -gravity center -annotate 0 "elephant" "$maison/Documents/scan.png" 2>/dev/null &&
+    (($(stat -c %s "$maison/Documents/scan.png") >= 20000)) && ocr=oui
+  magick -size 60x20 xc:white -fill black -pointsize 12 -annotate +2+14 "girafe" "$maison/Documents/icone.png" 2>/dev/null
+fi
+
+debut=$(date +%s)
+"$script" --update
+code=$?
+duree=$(($(date +%s) - debut))
+
+verifier "update : réussit" test "$code" -eq 0
+verifier "update : texte d'un fichier Markdown" test "$(ou rhododendron)" = "jardin.md"
+verifier "update : accents et casse ignorés" test "$(ou evenement)" = "agenda.txt"
+verifier "update : dossiers cachés et exclus absents" test "$(trouve motcache)$(trouve motexclu)" = "00"
+verifier "update : nom à apostrophe, guillemets, dollar et pour-cent" test "$(ou coquelicot)" = "$(basename "$bizarre")"
+verifier "update : binaire nommé .txt → traité, sans texte" test "$(q "SELECT fait FROM fichiers WHERE nom='faux.txt'")$(trouve motbinaire)" = "10"
+verifier "update : fichier texte lu sur 1 Mo au plus" test "$(q "SELECT length(contenu) <= 1048576 FROM textes WHERE rowid=(SELECT id FROM fichiers WHERE nom='gros.txt')")$(trouve motdelafin)" = "10"
+if command -v pdftotext >/dev/null; then
+  verifier "update : texte d'un PDF" test "$(ou hippocampe)" = "facture.pdf"
+else
+  echo "saut update : PDF (pdftotext absent)"
+fi
+if command -v zip >/dev/null && command -v unzip >/dev/null; then
+  verifier "update : texte d'un .odt, balises retirées" test "$(ou ornithorynque)" = "lettre.odt"
+  verifier "update : texte d'un .docx" test "$(ou tamanoir)" = "contrat.docx"
+  verifier "update : les noms de balises ne sont pas du texte" test "$(trouve span)" = "0"
+  verifier "update : bombe zip → traitée, bornée, sans blocage" test "$(q "SELECT fait FROM fichiers WHERE nom='bombe.odt'")" = "1" -a "$duree" -lt 60
+  verifier "update : bombe zip → son début est gardé, 1 Mo de texte au plus" test "$(q "SELECT length(contenu) BETWEEN 1 AND 1048576 FROM textes WHERE rowid=(SELECT id FROM fichiers WHERE nom='bombe.odt')")" = "1"
+else
+  echo "saut update : bureautique (zip ou unzip absent)"
+fi
+if [[ $ocr == oui ]]; then
+  verifier "update : texte d'une image (OCR)" test "$(ou elephant)" = "scan.png"
+  verifier "update : petite image (icône) non lue" test "$(trouve girafe)" = "0"
+else
+  echo "saut update : OCR (magick, tesseract ou ses langues absents)"
+fi
+verifier "update : tout est traité" test "$(q "SELECT count(*) FROM fichiers WHERE fait=0")" = "0"
+verifier "update : base réservée à l'utilisateur" test "$(stat -c '%a' "$base")" = "600" -a "$(stat -c '%a' "$(dirname "$base")")" = "700"
+verifier "update : aucun extrait provisoire laissé" test -z "$(find "$(dirname "$base")" -mindepth 1 -type d)"
+
+# Sans changement : rien n'est refait.
+avant=$(q "SELECT group_concat(id || ':' || nom, ',') FROM (SELECT id, nom FROM fichiers ORDER BY id)")
+textes=$(q "SELECT count(*) FROM textes")
+"$script" --update
+verifier "seconde mise à jour : mêmes fichiers, mêmes identifiants" test "$(q "SELECT group_concat(id || ':' || nom, ',') FROM (SELECT id, nom FROM fichiers ORDER BY id)")" = "$avant"
+
+# Fichier modifié, fichier supprimé, fichier nouveau.
+echo "Le camélia remplace l'autre fleur." >"$maison/Documents/jardin.md"
+touch -d '2030-01-01 10:00' "$maison/Documents/jardin.md"
+rm "$maison/Documents/agenda.txt"
+echo "Une pivoine toute neuve." >"$maison/Documents/nouveau.txt"
+"$script" --update
+verifier "fichier modifié : nouveau texte trouvé, ancien oublié" test "$(ou camelia)$(trouve rhododendron)" = "jardin.md0"
+verifier "fichier supprimé : retiré de l'index" test "$(trouve evenement)$(q "SELECT count(*) FROM fichiers WHERE nom='agenda.txt'")" = "00"
+verifier "fichier nouveau : indexé" test "$(ou pivoine)" = "nouveau.txt"
+
+# Mise à jour interrompue : les fichiers restés « à faire » sont repris, sans doublon.
+textes=$(q "SELECT count(*) FROM textes")
+q "UPDATE fichiers SET fait=0 WHERE nom IN ('jardin.md', 'nouveau.txt')"
+"$script" --update
+verifier "reprise : tout est de nouveau traité" test "$(q "SELECT count(*) FROM fichiers WHERE fait=0")" = "0"
+verifier "reprise : pas de doublon" test "$(q "SELECT count(*) FROM textes")" = "$textes" -a "$(trouve camelia)" = "1"
+
+# Une seule mise à jour à la fois : la seconde sort tout de suite, sans erreur.
+echo "Un dahlia pendant le verrou." >"$maison/Documents/verrou.txt"
+flock "$(dirname "$base")/verrou" sleep 3 &
+sleep 0.3
+"$script" --update
+code=$?
+verifier "verrou pris : sortie immédiate, code 0, rien d'indexé" test "$code" -eq 0 -a "$(trouve dahlia)" = "0"
+wait
+"$script" --update
+verifier "verrou libéré : la mise à jour suivante rattrape" test "$(ou dahlia)" = "verrou.txt"
+
+# Sans sqlite3 : rien, sans erreur.
+sans="$maison/.sans-sqlite"
+mkdir -p "$sans"
+for outil in bash dirname; do ln -s "$(command -v "$outil")" "$sans/$outil"; done
+XDG_CACHE_HOME="$maison/.cache-vide" PATH="$sans" "$script" --update
+code=$?
+verifier "sans sqlite3 : code 0, pas de base" test "$code" -eq 0 -a ! -e "$maison/.cache-vide/swald.files/index"
+
+"$script" --inconnu >/dev/null 2>&1
+verifier "option inconnue → code 2" test $? -eq 2
+
+echo
+if ((echecs)); then
+  echo "$echecs échec(s)"
+  exit 1
+fi
+echo "Tout passe."

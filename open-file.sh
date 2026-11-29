@@ -32,7 +32,7 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/swald.files"
 # on se sert remontent) et ne quitte pas la machine.
 journal_usage="${XDG_STATE_HOME:-$HOME/.local/state}/swald.files/usage"
 cote_miniature=640
-delai_miniature=15
+delai=15
 
 # Les miniatures se font sur des fichiers venus de n'importe où (téléchargements, pièces
 # jointes), dès qu'une ligne est sélectionnée, et les outils décodent d'après le contenu,
@@ -41,40 +41,9 @@ delai_miniature=15
 export MAGICK_CONFIGURE_PATH
 MAGICK_CONFIGURE_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/magick"
 
-# Bac à sable des outils de miniature, préparé par cloisonner ; vide s'il n'y en a pas.
-cloison=()
-
-# Enferme les outils de miniature avec bubblewrap : pas de réseau, le système en lecture
-# seule, et du dossier personnel rien d'autre que le fichier $1 (en lecture) et le cache.
-# Un fichier piégé qui prendrait la main sur un décodeur n'atteint ni les autres fichiers
-# ni l'extérieur. Sans bwrap, ou s'il ne peut pas tourner ici, les outils sont lancés tels
-# quels.
-cloisonner() {
-  local fichier=$1 dossier
-  local essai=(bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL
-    --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind-try /nix /nix
-    --proc /proc --dev /dev --tmpfs /tmp)
-
-  cloison=()
-  command -v bwrap >/dev/null || return 0
-  for dossier in /bin /sbin /lib /lib32 /lib64; do
-    if [[ -L $dossier ]]; then
-      essai+=(--symlink "$(readlink "$dossier")" "$dossier")
-    elif [[ -d $dossier ]]; then
-      essai+=(--ro-bind "$dossier" "$dossier")
-    fi
-  done
-  essai+=(--ro-bind "$MAGICK_CONFIGURE_PATH" "$MAGICK_CONFIGURE_PATH"
-    --ro-bind "$fichier" "$fichier" --bind "$cache" "$cache")
-  if "${essai[@]}" true 2>/dev/null; then
-    cloison=("${essai[@]}")
-  fi
-}
-
-# Lance un outil de miniature dans le bac à sable, avec arrêt forcé s'il ignore le délai.
-borner() {
-  timeout -k 2 "$delai_miniature" "${cloison[@]}" "$@"
-}
+# Bac à sable des outils de miniature : cloisonner et borner.
+# shellcheck source=bac.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bac.sh"
 
 liste() {
   # Un nom contenant un saut de ligne pourrait se faire passer pour une autre entrée.
@@ -165,7 +134,7 @@ apercu() {
     return 0
   fi
 
-  cloisonner "$fichier"
+  cloisonner "$fichier" "$cache"
   provisoire="$cache/.$cle.$$.png"
   if fabriquer "$fichier" "$provisoire" >/dev/null 2>&1 && [[ -s $provisoire ]]; then
     mv -f "$provisoire" "$miniature"
