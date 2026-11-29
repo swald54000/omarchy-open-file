@@ -129,6 +129,15 @@ textes=$(q "SELECT count(*) FROM textes")
 "$script" --update
 verifier "seconde mise à jour : mêmes fichiers, mêmes identifiants" test "$(q "SELECT group_concat(id || ':' || nom, ',') FROM (SELECT id, nom FROM fichiers ORDER BY id)")" = "$avant"
 
+# Langues de l'OCR changées (paquet de langue installé après coup) : les images sont relues.
+if [[ $ocr == oui ]]; then
+  q "DELETE FROM textes WHERE rowid=(SELECT id FROM fichiers WHERE nom='scan.png')"
+  q "UPDATE reglages SET valeur='autre' WHERE cle='langues'" 2>/dev/null
+  "$script" --update
+  verifier "langues de l'OCR changées : les images sont relues" test "$(ou elephant)" = "scan.png"
+  verifier "langues de l'OCR changées : les autres fichiers ne bougent pas" test "$(q "SELECT group_concat(id || ':' || nom, ',') FROM (SELECT id, nom FROM fichiers ORDER BY id)")" = "$avant"
+fi
+
 # Fichier modifié, fichier supprimé, fichier nouveau.
 echo "Le camélia remplace l'autre fleur." >"$maison/Documents/jardin.md"
 touch -d '2030-01-01 10:00' "$maison/Documents/jardin.md"

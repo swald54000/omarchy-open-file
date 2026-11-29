@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS fichiers(
   UNIQUE(nom, dossier));
 CREATE VIRTUAL TABLE IF NOT EXISTS textes USING fts5(contenu, tokenize = "unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS mots USING fts5vocab(textes, 'row');
+CREATE TABLE IF NOT EXISTS reglages(cle TEXT PRIMARY KEY, valeur TEXT);
 CREATE TEMP TABLE vus(date INTEGER, taille INTEGER, nom TEXT, dossier TEXT);
 .mode ascii
 .separator "\t" "\n"
@@ -165,6 +166,25 @@ COMMIT;
 SQL
   rm -f liste
   chmod 600 "$base"
+
+  # Un paquet de langue installé après coup change ce que l'OCR sait lire : les images sont
+  # alors relues. (Les langues ne contiennent que des lettres et « + ».)
+  chercher_langues
+  if [[ $langues =~ ^[a-z+]*$ ]]; then
+    sqlite3 "$base" >/dev/null <<SQL
+BEGIN;
+CREATE TEMP TABLE images AS
+  SELECT id FROM fichiers
+  WHERE coalesce((SELECT valeur FROM reglages WHERE cle = 'langues'), '') <> '$langues'
+    AND (lower(nom) GLOB '*.jpg' OR lower(nom) GLOB '*.jpeg' OR lower(nom) GLOB '*.png'
+      OR lower(nom) GLOB '*.webp' OR lower(nom) GLOB '*.tif' OR lower(nom) GLOB '*.tiff'
+      OR lower(nom) GLOB '*.bmp');
+DELETE FROM textes WHERE rowid IN (SELECT id FROM images);
+UPDATE fichiers SET fait = 0 WHERE id IN (SELECT id FROM images);
+INSERT OR REPLACE INTO reglages(cle, valeur) VALUES('langues', '$langues');
+COMMIT;
+SQL
+  fi
 
   # Les plus récents d'abord : ce sont ceux qu'on cherche le plus.
   while :; do
