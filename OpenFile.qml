@@ -40,6 +40,17 @@ Item {
   // Scores d'usage (fichiers déjà ouverts d'ici) et entrées rangées par clé, pour l'index.
   property var scores: ({})
   property var parCle: ({})
+  // Filtre par type ou par date (voir FILTRES dans Search.js), et ce qu'il garde de la liste.
+  property string filtre: "tout"
+  property var entreesVues: []
+  readonly property var scoresVus: filtre === "recents" ? ({}) : scores
+  // Aperçu en grand (Ctrl+P) : le fichier, sa page, et l'image quand elle est prête.
+  property bool grandOuvert: false
+  property string grandChemin: ""
+  property int grandPage: 1
+  property int grandPages: 1
+  property string grandSource: ""
+  property bool grandEnAttente: false
   // Recherche dans le contenu : elle suit la frappe avec un court délai et ajoute ses
   // résultats après ceux trouvés par leur nom. contenuPour est la recherche en cours de
   // traitement ; restants, le nombre de fichiers que l'index n'a pas encore lus.
@@ -130,7 +141,7 @@ Item {
   property int headerHeight: Style.font.heading + Style.spacing.controlPaddingY * 2 + Style.space(14)
   property int rowHeight: Style.font.title + Style.font.body + Style.spacing.controlPaddingY * 2 + Style.space(10)
   property int cardWidth: Math.min(Style.space(1040), panel.width - Style.gapsOut * 2)
-  property int cardHeight: Math.min(Style.space(620), panel.height - Style.gapsOut * 2)
+  property int cardHeight: Math.min(Style.space(664), panel.height - Style.gapsOut * 2)
 
   // Texte de recherche demandé à l'ouverture ({"recherche": "…"} dans l'appel du shell),
   // ou rien.
@@ -145,6 +156,8 @@ Item {
 
   function open(payloadJson) {
     root.opened = true
+    root.filtre = "tout"
+    root.appliquerFiltre()
     root.filterText = root.rechercheDemandee(payloadJson)
     // L'état de l'indexation date de la dernière recherche : il est redemandé avec la suivante.
     root.restants = 0
@@ -175,7 +188,7 @@ Item {
 
   function charger(texte) {
     root.entrees = Recherche.lire(texte)
-    root.parCle = Recherche.indexer(root.entrees)
+    root.appliquerFiltre()
     root.listeLue = true
     if (root.opened) {
       root.rebuildDisplay()
@@ -184,6 +197,58 @@ Item {
     // L'index du contenu se met à jour derrière, sans retenir le panneau ; il peut finir
     // après sa fermeture.
     Quickshell.execDetached(["bash", root.scriptIndex, "--update"])
+  }
+
+  function appliquerFiltre() {
+    root.entreesVues = Recherche.parFiltre(root.entrees, root.filtre, Date.now() / 1000)
+    root.parCle = Recherche.indexer(root.entreesVues)
+  }
+
+  function choisirFiltre(id) {
+    if (id === root.filtre) return
+    root.filtre = id
+    root.appliquerFiltre()
+    root.aSelectionner = ""
+    root.selectedIndex = 0
+    root.rebuildDisplay()
+  }
+
+  // Aperçu en grand du fichier sélectionné : un PDF, page par page, ou une image.
+  function agrandir() {
+    if (!root.cheminSelection) return
+    if (root.genreSelection !== "pdf" && root.genreSelection !== "image") {
+      root.annoncer(strings.t("large.none"), true)
+      return
+    }
+    root.menuOuvert = false
+    root.grandChemin = root.cheminSelection
+    root.grandPages = 1
+    root.grandPage = 1
+    root.grandSource = root.apercuSource
+    root.grandOuvert = true
+    root.lancerGrand()
+  }
+
+  function tournerPage(page) {
+    var voulue = Math.max(1, Math.min(root.grandPages, page))
+    if (voulue === root.grandPage) return
+    root.grandPage = voulue
+    root.lancerGrand()
+  }
+
+  function lancerGrand() {
+    root.grandEnAttente = lectureGrand.running
+    if (lectureGrand.running) return
+    lectureGrand.command = ["bash", root.script, "--large", root.grandChemin, String(root.grandPage)]
+    lectureGrand.running = true
+  }
+
+  // Une réponse dépassée (autre page ou autre fichier demandé depuis) n'est pas montrée.
+  function grandRecu(texte) {
+    if (!root.grandOuvert || root.grandEnAttente) return
+    var lignes = texte.split("\n")
+    root.grandPages = Math.max(1, parseInt(lignes[0], 10) || 1)
+    if (lignes[1]) root.grandSource = root.adresse(lignes[1])
   }
 
   function chargerUsage(texte) {
@@ -200,13 +265,13 @@ Item {
       dossier: e.dossier,
       extrait: e.extrait || "",
       quand: root.dateCourte(e.date),
-      groupe: Recherche.groupe(e, root.filterText, root.scores),
+      groupe: Recherche.groupe(e, root.filterText, root.scoresVus),
       glyphe: Recherche.icone(Recherche.genre(e.nom))
     }
   }
 
   function rebuildDisplay() {
-    var resultat = Recherche.filtrer(root.entrees, root.filterText, root.limite, root.scores)
+    var resultat = Recherche.filtrer(root.entreesVues, root.filterText, root.limite, root.scoresVus)
     root.lignes = resultat.lignes
     root.total = resultat.total
 
@@ -240,15 +305,16 @@ Item {
       return
     }
     root.contenuEnAttente = false
-    root.contenuPour = root.filterText
-    contenu.command = ["bash", root.scriptIndex, "--search"].concat(mots)
+    root.contenuPour = root.filtre + "\n" + root.filterText
+    var critere = Recherche.critere(root.filtre, Date.now() / 1000)
+    contenu.command = ["bash", root.scriptIndex, "--search-in", critere.extensions, critere.depuis].concat(mots)
     contenu.running = true
   }
 
   // Les fichiers trouvés par leur contenu s'ajoutent après les autres, sans toucher à la
   // sélection. Une réponse arrivée après un changement de recherche n'est pas affichée.
   function contenuRecu(texte) {
-    if (!root.opened || root.contenuPour !== root.filterText) return
+    if (!root.opened || root.contenuPour !== root.filtre + "\n" + root.filterText) return
     var avant = root.lignes.length
     var resultat = Recherche.fusionner(root.lignes, texte, root.parCle, root.limite)
     root.restants = resultat.restants
@@ -470,6 +536,7 @@ Item {
   // Le panneau reste chargé une fois fermé : la lecture ne doit pas continuer derrière.
   onOpenedChanged: if (!opened) {
     root.fermerFormulaire()
+    root.grandOuvert = false
     root.message = ""
     delaiContenu.stop()
     root.menuOuvert = false
@@ -690,6 +757,15 @@ Item {
   }
 
   Process {
+    id: lectureGrand
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.grandRecu(text)
+    }
+    onRunningChanged: if (!running && root.grandEnAttente) root.lancerGrand()
+  }
+
+  Process {
     id: operation
     stdout: StdioCollector {
       waitForEnd: true
@@ -836,6 +912,18 @@ Item {
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
+          // Aperçu en grand : les flèches tournent les pages, Entrée ouvre le fichier.
+          if (root.grandOuvert) {
+            var ctrlP = event.key === Qt.Key_P && event.modifiers === Qt.ControlModifier
+            if (event.key === Qt.Key_Escape || ctrlP) root.grandOuvert = false
+            else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down || event.key === Qt.Key_PageDown) root.tournerPage(root.grandPage + 1)
+            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up || event.key === Qt.Key_PageUp) root.tournerPage(root.grandPage - 1)
+            else if (event.key === Qt.Key_Home) root.tournerPage(1)
+            else if (event.key === Qt.Key_End) root.tournerPage(root.grandPages)
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activateIndex(root.selectedIndex)
+            event.accepted = true
+            return
+          }
           // Menu ouvert : il garde toutes les touches pour lui.
           // Confirmation en attente : Entrée lance l'action, Échap revient au menu.
           if (root.confirmationPour !== "") {
@@ -863,6 +951,17 @@ Item {
             event.accepted = true
             return
           }
+          if (event.key === Qt.Key_P && event.modifiers === Qt.ControlModifier) {
+            root.agrandir()
+            event.accepted = true
+            return
+          }
+          // La recherche s'écrit toujours à la fin : les flèches de côté sont libres.
+          if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            root.choisirFiltre(Recherche.filtreVoisin(root.filtre, event.key === Qt.Key_Right ? 1 : -1))
+            event.accepted = true
+            return
+          }
           if (event.key === Qt.Key_F2) {
             root.ouvrirFormulaire("nommer")
             event.accepted = true
@@ -886,6 +985,7 @@ Item {
           }
           if (event.key === Qt.Key_Escape) {
             if (root.filterText) root.setFilter("")
+            else if (root.filtre !== "tout") root.choisirFiltre("tout")
             else root.dismiss()
             event.accepted = true
           } else if (event.key === Qt.Key_Tab) {
@@ -1014,11 +1114,68 @@ Item {
           }
         }
 
+        // Les filtres, puis le rappel des touches.
+        Item {
+          id: filtres
+          anchors.top: champ.bottom
+          anchors.topMargin: Style.spacing.lg
+          width: parent.width
+          height: Style.font.body + Style.space(14)
+
+          Row {
+            id: rangeeFiltres
+            height: parent.height
+            spacing: Style.spacing.md
+
+            Repeater {
+              model: Recherche.FILTRES
+              delegate: Rectangle {
+                id: puce
+                required property string modelData
+                readonly property bool active: modelData === root.filtre
+                width: puceTexte.implicitWidth + Style.space(22)
+                height: parent.height
+                radius: height / 2
+                color: active ? Util.alpha(root.accent, 0.18) : puceSouris.containsMouse ? root.capuchon : root.voile
+                border.width: 1
+                border.color: active ? root.selectedBorder : root.trait
+                Texte {
+                  id: puceTexte
+                  anchors.centerIn: parent
+                  text: strings.t("filter." + puce.modelData)
+                  opacity: puce.active ? 1 : 0.7
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideNone
+                }
+                MouseArea {
+                  id: puceSouris
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: {
+                    root.fermerFormulaire()
+                    root.choisirFiltre(puce.modelData)
+                  }
+                }
+              }
+            }
+            Touche { height: parent.height; touches: "← →"; effet: strings.t("key.filter") }
+          }
+          Touche {
+            anchors.right: parent.right
+            anchors.rightMargin: Style.spacing.md
+            height: parent.height
+            visible: root.genreSelection === "pdf" || root.genreSelection === "image"
+            touches: "Ctrl P"
+            effet: strings.t("key.zoom")
+          }
+        }
+
         // Liste à gauche, aperçu à droite, un trait entre les deux.
         Item {
           id: corps
-          anchors.top: champ.bottom
-          anchors.topMargin: root.contentSpacing + Style.space(4)
+          anchors.top: filtres.bottom
+          anchors.topMargin: Style.spacing.lg
           anchors.bottom: pied.top
           anchors.bottomMargin: Style.spacing.xxl
           width: parent.width
@@ -1188,8 +1345,8 @@ Item {
               }
               Texte {
                 width: parent.width
-                visible: root.filterText !== ""
-                text: strings.t("list.noMatchHint")
+                visible: root.filterText !== "" || root.filtre !== "tout"
+                text: root.filtre !== "tout" ? strings.t("list.filterHint").arg(strings.t("filter." + root.filtre)) : strings.t("list.noMatchHint")
                 opacity: 0.55
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideNone
@@ -1271,6 +1428,13 @@ Item {
                 cache: false
                 smooth: true
                 visible: status === Image.Ready && !root.videoEnLecture
+              }
+
+              MouseArea {
+                anchors.fill: thumbnail
+                visible: thumbnail.visible && (root.genreSelection === "pdf" || root.genreSelection === "image")
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.agrandir()
               }
 
               // Début d'un fichier Markdown, mis en forme ; ce qui dépasse du volet est coupé.
@@ -1691,9 +1855,60 @@ Item {
             anchors.bottom: parent.bottom
             touches: "Esc"
             effet: root.menuOuvert || root.confirmationPour !== "" || root.formulaire !== "" ? strings.t("key.back")
-                 : root.filterText ? strings.t("key.clear") : strings.t("key.close")
+                 : root.filterText || root.filtre !== "tout" ? strings.t("key.clear") : strings.t("key.close")
           }
         }
+      }
+    }
+
+    // L'aperçu en grand, sur presque tout l'écran.
+    Rectangle {
+      id: grand
+      anchors.fill: parent
+      visible: root.grandOuvert
+      color: Util.alpha(root.background, 0.93)
+
+      MouseArea { anchors.fill: parent; onClicked: root.grandOuvert = false }
+
+      Image {
+        id: grandImage
+        anchors.top: parent.top
+        anchors.bottom: grandPied.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: Style.spacing.xxl
+        source: root.grandOuvert ? root.grandSource : ""
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        // La page précédente reste affichée pendant que la suivante se charge.
+        retainWhileLoading: true
+        cache: false
+        smooth: true
+        mipmap: true
+      }
+
+      Row {
+        id: grandPied
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Style.spacing.xxl
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: Style.spacing.huge
+
+        Texte {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.min(implicitWidth, grand.width * 0.4)
+          text: root.nomDe(root.grandChemin)
+        }
+        Texte {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.grandPages > 1
+          text: strings.t("large.page").arg(root.grandPage).arg(root.grandPages)
+          color: root.accent
+          elide: Text.ElideNone
+        }
+        Touche { visible: root.grandPages > 1; touches: "← →"; effet: strings.t("key.page") }
+        Touche { touches: strings.t("key.enter"); effet: strings.t("key.open") }
+        Touche { touches: "Esc"; effet: strings.t("key.back") }
       }
     }
   }

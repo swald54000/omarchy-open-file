@@ -30,6 +30,7 @@ ouvre à la place son dossier dans Files.
 - Ni la casse ni les accents ne comptent (`evenement` trouve `Événement.odt`). Plusieurs
   mots resserrent la recherche et peuvent viser le dossier (`img downloads`).
 - Sans recherche, il liste les fichiers utilisés, puis ceux modifiés le plus récemment.
+- **Filtre** par type ou par date, dans les noms comme dans les contenus.
 - Volet d'aperçu :
   - images, **HEIC, AVIF et JPEG XL compris**, en miniature ;
   - première page des PDF ;
@@ -50,6 +51,8 @@ ouvre à la place son dossier dans Files.
 | Entrée, ou un clic | ouvrir le fichier |
 | Ctrl+Entrée ou Maj+Entrée | ouvrir plutôt le dossier du fichier dans Files |
 | Tab | lire ou arrêter la vidéo ou le morceau sélectionné |
+| Gauche / Droite, ou un clic | choisir un filtre : tout, PDF, Markdown, bureautique, images, sons et vidéos, 7 derniers jours |
+| Ctrl+P, ou un clic sur l'aperçu | voir le PDF ou l'image en grand ; Gauche / Droite tournent les pages |
 | F2 | renommer le fichier (l'extension est gardée) |
 | Ctrl+D | déplacer le fichier : quelques lettres du dossier, puis Entrée |
 | Suppr | mettre le fichier à la corbeille |
@@ -57,7 +60,7 @@ ouvre à la place son dossier dans Files.
 | Alt+Entrée | toutes les actions sur le fichier, IA comprise |
 | Ctrl+C | copier le chemin absolu du fichier |
 | Retour arrière, Ctrl+Retour arrière, Ctrl+U | corriger la recherche |
-| Échap | effacer la recherche, puis fermer |
+| Échap | effacer la recherche, puis le filtre, puis fermer |
 
 ## Renommer, déplacer, jeter
 

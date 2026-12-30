@@ -73,5 +73,18 @@
   "key.move": "Move",
   "key.trash": "Trash",
   "key.undo": "Undo",
-  "key.delete": "Del"
+  "key.delete": "Del",
+  "filter.tout": "All",
+  "filter.pdf": "PDF",
+  "filter.markdown": "Markdown",
+  "filter.bureautique": "Office",
+  "filter.images": "Images",
+  "filter.medias": "Audio and video",
+  "filter.recents": "Last 7 days",
+  "list.filterHint": "The “%1” filter is on: ← and → to change it.",
+  "key.filter": "Filter",
+  "key.zoom": "Enlarge",
+  "key.page": "Page",
+  "large.page": "page %1 of %2",
+  "large.none": "No large preview for this file: PDFs and images only."
 }

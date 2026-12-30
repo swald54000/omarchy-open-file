@@ -376,6 +376,42 @@ function aConfirmer(dossier, dossierTelechargements) {
   return dossier === t || String(dossier).indexOf(t + "/") === 0
 }
 
+// Filtres proposés sous la recherche, dans l'ordre d'affichage, et leurs extensions. « tout »
+// et « recents » n'en ont pas ; « recents » garde les fichiers modifiés depuis sept jours.
+var FILTRES = ["tout", "pdf", "markdown", "bureautique", "images", "medias", "recents"]
+var EXTENSIONS_FILTRE = {
+  pdf: ["pdf"],
+  markdown: ["md", "markdown"],
+  bureautique: ["docx", "odt", "ods", "odp", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv"],
+  images: IMAGES,
+  medias: VIDEOS.concat(AUDIOS)
+}
+
+// Ce que le filtre demande à l'index : extensions séparées par des virgules, date minimale.
+function critere(filtre, maintenant) {
+  return {
+    extensions: (EXTENSIONS_FILTRE[filtre] || []).join(","),
+    depuis: filtre === "recents" ? String(Math.floor(maintenant) - 7 * 86400) : ""
+  }
+}
+
+// Les entrées que garde un filtre, dans l'ordre reçu.
+function parFiltre(entrees, filtre, maintenant) {
+  if (filtre === "recents") {
+    var depuis = Math.floor(maintenant) - 7 * 86400
+    return entrees.filter(function(e) { return e.date >= depuis })
+  }
+  var gardees = EXTENSIONS_FILTRE[filtre]
+  if (!gardees) return entrees
+  return entrees.filter(function(e) { return gardees.indexOf(extension(e.nom)) >= 0 })
+}
+
+// Le filtre voisin, en boucle : pas vaut 1 (suivant) ou -1 (précédent).
+function filtreVoisin(filtre, pas) {
+  var n = FILTRES.length
+  return FILTRES[(Math.max(0, FILTRES.indexOf(filtre)) + pas + n) % n]
+}
+
 // Mots à chercher dans le contenu des fichiers (« index.sh --search »), normalisés ; aucun
 // si la recherche n'a pas au moins un mot de trois lettres : trop de fichiers répondraient.
 function motsContenu(recherche) {

@@ -214,6 +214,12 @@ for outil in bash dirname; do ln -s "$(command -v "$outil")" "$sans/$outil"; don
 XDG_CACHE_HOME="$maison/.cache-vide" PATH="$sans" "$script" --update
 code=$?
 verifier "sans sqlite3 : code 0, pas de base" test "$code" -eq 0 -a ! -e "$maison/.cache-vide/swald.files/index"
+verifier "search-in : injection dans les extensions → ignorée, pas d'erreur" test "$("$script" --search-in "x') OR 1=1 --" "" pivoine | wc -l)" -ge 1
+verifier "search-in : la bonne extension garde les réponses, une autre les écarte" test "$(
+  nom=$(s pivoine | sed -n '2p' | cut -f1)
+  "$script" --search-in "${nom##*.}" "" pivoine | cut -f1 | grep -cxF -- "$nom"
+  "$script" --search-in "zzz" "" pivoine | wc -l
+  "$script" --search-in "" 99999999999 pivoine | wc -l)" = $'1\n1\n1'
 verifier "sans sqlite3 : la recherche rend sa première ligne seule" test "$(PATH="$sans" "$script" --search pivoine)" = "#"$'\t'"0"
 
 "$script" --inconnu >/dev/null 2>&1

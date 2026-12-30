@@ -8,6 +8,9 @@
 #                       fichiers disparus ou modifiés, lit le texte des nouveaux. Une seule
 #                       mise à jour à la fois ; elle peut finir après la fermeture du panneau.
 #   index.sh --search <mot>…
+#   index.sh --search-in <extensions> <date> <mot>…
+#                        la même recherche, parmi les fichiers de ces extensions (séparées par
+#                        des virgules ; vide : toutes) modifiés depuis cette date (secondes)
 #                       cherche les mots (déjà en minuscules et sans accents) dans le texte
 #                       des fichiers. Première ligne : « # TAB fichiers restant à indexer » ;
 #                       puis, par pertinence, « nom TAB dossier (~/…) TAB extrait ».
@@ -287,6 +290,18 @@ termes_proches() {
     awk '{ printf "%s\"%s\"", (NR > 1 ? " OR " : ""), $0 }'
 }
 
+# Condition SQL ajoutée par le filtre : vide, ou « AND … ». Elle s'applique avant la limite du
+# nombre de réponses, sinon un type rare serait écarté par les autres.
+filtre=""
+filtrer() {
+  local extension liste
+  if [[ $1 =~ ^[a-z0-9,]+$ ]]; then
+    for extension in ${1//,/ }; do liste+="${liste:+ OR }f.nom LIKE '%.$extension'"; done
+    filtre+=" AND ($liste)"
+  fi
+  if [[ $2 =~ ^[0-9]+$ ]]; then filtre+=" AND f.date >= $2"; fi
+}
+
 chercher() {
   local mot requete="" marge proches
 
@@ -319,7 +334,7 @@ chercher() {
     "SELECT f.nom, f.dossier,
        substr(replace(replace(replace(snippet(textes, 0, '', '', '…', 12), char(9), ' '), char(10), ' '), char(13), ' '), 1, 300)
      FROM textes JOIN fichiers f ON f.id = textes.rowid
-     WHERE textes MATCH '$requete' ORDER BY rank LIMIT 50" 2>/dev/null || true
+     WHERE textes MATCH '$requete'$filtre ORDER BY rank LIMIT 50" 2>/dev/null || true
 }
 
 case ${1:-} in
@@ -330,8 +345,13 @@ case ${1:-} in
     shift
     chercher "$@"
     ;;
+  --search-in)
+    filtrer "${2?missing extensions}" "${3?missing date}"
+    shift 3
+    chercher "$@"
+    ;;
   *)
-    echo "Usage: index.sh --update | --search <word>…" >&2
+    echo "Usage: index.sh --update | --search <word>… | --search-in <extensions> <date> <word>…" >&2
     exit 2
     ;;
 esac

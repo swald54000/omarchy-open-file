@@ -25,6 +25,7 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
 - Case and accents are ignored (`evenement` finds `Événement.odt`). Several words narrow
   the search and may match the folder (`img downloads`).
 - With an empty search it lists the files you use, then your most recently modified files.
+- **Filters** by type or date, for names and contents alike.
 - Preview pane:
   - images, **HEIC, AVIF and JPEG XL included**, as thumbnails;
   - the first page of PDFs;
@@ -45,6 +46,8 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
 | Enter, or a click | open the file |
 | Ctrl+Enter or Shift+Enter | open the file's folder in Files instead |
 | Tab | play or stop the selected video or audio file |
+| Left / Right, or a click | choose a filter: all, PDF, Markdown, office, images, audio and video, last 7 days |
+| Ctrl+P, or a click on the preview | see the PDF or image enlarged; Left / Right turn the pages |
 | F2 | rename the file (its extension is kept) |
 | Ctrl+D | move the file: a few letters of the folder, then Enter |
 | Del | move the file to the trash |
@@ -52,7 +55,7 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
 | Alt+Enter | every action on the file, AI included |
 | Ctrl+C | copy the file's absolute path |
 | Backspace, Ctrl+Backspace, Ctrl+U | edit the search |
-| Escape | clear the search, then close |
+| Esc | clear the search, then the filter, then close |
 
 ## Rename, move, trash
 

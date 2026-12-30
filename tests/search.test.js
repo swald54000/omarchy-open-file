@@ -413,6 +413,26 @@ test('actionIA : les actions sur le fichier ne passent pas par l\'IA', () => {
   assert.deepEqual(Array.from(R.actions('pdf')).filter((a) => !R.actionIA(a)), ['copier', 'nommer', 'deplacer', 'corbeille'])
 })
 
+test('parFiltre et critere : extensions sans égard à la casse, sept jours', () => {
+  const jour = 86400, m = 100 * jour
+  const es = R.lire([`${m}\t1\tA.PDF\t~`, `${m - 6 * jour}\t1\tb.md\t~`, `${m - 8 * jour}\t1\tpdf\t~`, `${m - 9 * jour}\t1\tc.docx\t~`].join('\n'))
+  const f = (x) => Array.from(R.parFiltre(es, x, m)).map((e) => e.nom)
+  assert.deepEqual(f('tout'), ['A.PDF', 'b.md', 'pdf', 'c.docx'])
+  assert.deepEqual(f('pdf'), ['A.PDF'])
+  assert.deepEqual(f('markdown'), ['b.md'])
+  assert.deepEqual(f('bureautique'), ['c.docx'])
+  assert.deepEqual(f('recents'), ['A.PDF', 'b.md'])
+  assert.equal(R.critere('markdown', m).extensions, 'md,markdown')
+  assert.equal(R.critere('recents', m).depuis, String(93 * jour))
+  assert.equal(R.critere('tout', m).extensions + R.critere('tout', m).depuis, '')
+})
+
+test('filtreVoisin : en boucle', () => {
+  assert.equal(R.filtreVoisin('tout', 1), 'pdf')
+  assert.equal(R.filtreVoisin('tout', -1), 'recents')
+  assert.equal(R.filtreVoisin('recents', 1), 'tout')
+})
+
 test('decouperNom : extension gardée', () => {
   const d = (n) => { const x = R.decouperNom(n); return [x.base, x.extension] }
   assert.deepEqual(d('rapport.v2.pdf'), ['rapport.v2', '.pdf'])

@@ -8,6 +8,9 @@
 #                                    date (s) TAB taille (octets) TAB nom TAB dossier (~/…)
 #   open-file.sh --preview <fichier> affiche le chemin d'une miniature PNG (image, PDF,
 #                                    vidéo), ou rien si le fichier n'en a pas
+#   open-file.sh --large <fichier> <page>
+#                                    pour l'aperçu en grand : nombre de pages, puis à la ligne le
+#                                    chemin d'une grande image de cette page (ou de l'image)
 #   open-file.sh --text <fichier>    affiche le début du fichier (64 ko au plus) si c'est du
 #                                    texte, ou le texte d'un document bureautique (docx, odt,
 #                                    ods, odp, xlsx, pptx), pour le volet d'aperçu ; sinon rien
@@ -50,6 +53,7 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/swald.files"
 # on se sert remontent) et ne quitte pas la machine.
 journal_usage="${XDG_STATE_HOME:-$HOME/.local/state}/swald.files/usage"
 cote_miniature=640
+page_pdf=1
 delai=15
 
 # Les miniatures se font sur des fichiers venus de n'importe où (téléchargements, pièces
@@ -138,7 +142,7 @@ fabriquer() {
         borner magick "${fichier}[0]" -auto-orient -thumbnail "${cote_miniature}x${cote_miniature}" "$sortie"
       ;;
     pdf)
-      borner pdftoppm -png -singlefile -f 1 -l 1 -scale-to "$cote_miniature" "$fichier" "${sortie%.png}"
+      borner pdftoppm -png -singlefile -f "$page_pdf" -l "$page_pdf" -scale-to "$cote_miniature" "$fichier" "${sortie%.png}"
       ;;
     mp4 | mov | mkv | webm | avi | m4v)
       borner ffmpegthumbnailer -i "$fichier" -o "$sortie" -s "$cote_miniature"
@@ -161,7 +165,11 @@ apercu() {
   chmod 700 "$cache" || return 0
 
   # La clé change avec le contenu : un fichier modifié reçoit une nouvelle miniature.
-  cle=$(stat -c '%n|%Y|%s' -- "$fichier" | sha256sum | cut -d' ' -f1)
+  cle=$({
+    stat -c '%n|%Y|%s' -- "$fichier"
+    # Une grande image et chaque page ont la leur.
+    [[ $cote_miniature == 640 ]] || printf '%s|%s\n' "$cote_miniature" "$page_pdf"
+  } | sha256sum | cut -d' ' -f1)
   miniature="$cache/$cle.png"
   if [[ -s $miniature ]]; then
     printf '%s\n' "$miniature"
@@ -176,6 +184,21 @@ apercu() {
   else
     rm -f "$provisoire"
   fi
+}
+
+# Nombre de pages, puis grande image de la page $2 de $1.
+agrandir() {
+  local fichier=$1 pages=1
+  [[ -f $fichier && -r $fichier && $2 =~ ^[1-9][0-9]{0,5}$ ]] || return 0
+  if [[ ${fichier,,} == *.pdf ]]; then
+    cloisonner "$fichier"
+    pages=$(borner pdfinfo "$fichier" 2>/dev/null | sed -n 's/^Pages: *\([0-9]\{1,6\}\)$/\1/p' || true)
+    pages=${pages:-1}
+    page_pdf=$(($2 > pages ? pages : $2))
+  fi
+  printf '%s\n' "$pages"
+  cote_miniature=2000
+  apercu "$fichier"
 }
 
 # Début du texte de $1 pour le volet d'aperçu : 64 ko au plus, rien si le fichier contient
@@ -399,6 +422,9 @@ case ${1:-} in
   --preview)
     apercu "${2:?missing file}"
     ;;
+  --large)
+    agrandir "${2:?missing file}" "${3:?missing page}"
+    ;;
   --text)
     texte "${2:?missing file}"
     ;;
@@ -439,7 +465,7 @@ case ${1:-} in
     demander "${2:?missing file}" "${3:?missing instruction}"
     ;;
   *)
-    echo "Usage: open-file.sh --list | --usage | --preview <file> | --text <file> | --tags <file> | --open <file> | --reveal <file> | --copy <file> | --dirs | --rename <file> <name> | --move <file> <folder> | --putback <file> <path> | --trash <file> | --untrash <file> <path> | --ask <file> <instruction>" >&2
+    echo "Usage: open-file.sh --list | --usage | --preview <file> | --large <file> <page> | --text <file> | --tags <file> | --open <file> | --reveal <file> | --copy <file> | --dirs | --rename <file> <name> | --move <file> <folder> | --putback <file> <path> | --trash <file> | --untrash <file> <path> | --ask <file> <instruction>" >&2
     exit 2
     ;;
 esac

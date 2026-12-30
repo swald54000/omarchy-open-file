@@ -263,6 +263,17 @@ fi
 verifier "tags : fichier qui n'est pas un son → pas de durée" test -z "$("$script" --tags "$maison/Documents/faux.docx" | grep '^duration=[0-9]')"
 verifier "tags : fichier absent → rien, sans erreur" test -z "$("$script" --tags "$maison/absent.opus")"
 
+# --- aperçu en grand ---
+magick -size 200x300 xc:red xc:blue xc:green "$maison/Documents/trois.pdf"
+g() { "$script" --large "$maison/Documents/trois.pdf" "$1"; }
+couleur() { magick "$(tail -n 1 <<<"$1")" -format '%[fx:round(p{50,50}.r)]%[fx:round(p{50,50}.b)]' info:; }
+verifier "large : nombre de pages" test "$(g 1 | head -n 1)" = 3
+verifier "large : chaque page a son image" test "$(couleur "$(g 1)") $(couleur "$(g 2)")" = "10 01"
+verifier "large : page au-delà de la fin → la dernière" test "$(g 99 | tail -n 1)" = "$(g 3 | tail -n 1)"
+verifier "large : grande image" test "$(magick identify -format %h "$(g 1 | tail -n 1)")" -eq 2000
+verifier "large : page invalide ou fichier absent → rien" test -z "$(g 'x;y')$("$script" --large "$maison/absent.pdf" 1)"
+verifier "large : une image a une page" test "$("$script" --large "$maison/Downloads/rouge.png" 1 | head -n 1)" = 1
+
 # --- renommer, déplacer, mettre à la corbeille, annuler ---
 export XDG_DATA_HOME="$maison/.donnees"
 r="$maison/Rangement"; mkdir -p "$r/cible" "$r/vide"

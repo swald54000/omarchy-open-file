@@ -73,5 +73,18 @@
   "key.move": "Déplacer",
   "key.trash": "Corbeille",
   "key.undo": "Annuler",
-  "key.delete": "Suppr"
+  "key.delete": "Suppr",
+  "filter.tout": "Tout",
+  "filter.pdf": "PDF",
+  "filter.markdown": "Markdown",
+  "filter.bureautique": "Bureautique",
+  "filter.images": "Images",
+  "filter.medias": "Sons et vidéos",
+  "filter.recents": "7 derniers jours",
+  "list.filterHint": "Le filtre « %1 » est actif : ← et → pour en changer.",
+  "key.filter": "Filtrer",
+  "key.zoom": "Agrandir",
+  "key.page": "Page",
+  "large.page": "page %1 sur %2",
+  "large.none": "Pas d'aperçu en grand pour ce fichier : seulement les PDF et les images."
 }
