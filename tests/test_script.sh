@@ -244,6 +244,25 @@ verifier "option inconnue → code 2" test $? -eq 2
 verifier "sans option → code 2" test $? -eq 2
 
 echo
+# --- texte d'un document bureautique, durée et étiquettes d'un morceau ---
+python3 - "$maison/Documents/lettre.docx" <<'PY'
+import sys, zipfile
+xml = '<w:document><w:body><w:p><w:r><w:t>Premier &amp; seul titre</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraphe.</w:t></w:r></w:p></w:body></w:document>'
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+    z.writestr('word/document.xml', xml)
+PY
+verifier "text : docx → un paragraphe par ligne, entités rendues" test "$("$script" --text "$maison/Documents/lettre.docx")" = $'Premier & seul titre\nSecond paragraphe.'
+printf 'pas une archive' >"$maison/Documents/faux.docx"
+verifier "text : faux docx → rien, sans erreur" test -z "$("$script" --text "$maison/Documents/faux.docx")"
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+  ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=2" -metadata title="Un titre" "$maison/Documents/son.opus"
+  sortie=$("$script" --tags "$maison/Documents/son.opus")
+  verifier "tags : durée du morceau" grep -Eq '^duration=2\.' <<<"$sortie"
+  verifier "tags : titre du morceau" grep -qi '^TAG:title=Un titre$' <<<"$sortie"
+fi
+verifier "tags : fichier qui n'est pas un son → pas de durée" test -z "$("$script" --tags "$maison/Documents/faux.docx" | grep '^duration=[0-9]')"
+verifier "tags : fichier absent → rien, sans erreur" test -z "$("$script" --tags "$maison/absent.opus")"
+
 if ((echecs)); then
   echo "$echecs échec(s)"
   exit 1

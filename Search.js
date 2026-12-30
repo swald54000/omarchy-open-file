@@ -352,10 +352,50 @@ function fusionner(lignesNom, texte, parCle, limite) {
   return { lignes: lignes, restants: restants, ajoutes: ajoutes }
 }
 
-// Fichiers dont le volet d'aperçu montre le texte mis en forme : le Markdown.
+// Documents bureautiques dont le volet d'aperçu montre le texte, sans mise en forme.
+var BUREAUTIQUE = ["docx", "odt", "ods", "odp", "xlsx", "pptx"]
+
+// Fichiers dont le volet d'aperçu montre le texte : le Markdown, mis en forme, et les
+// documents bureautiques, en texte simple.
 function aTexte(nom) {
   var ext = extension(nom)
-  return ext === "md" || ext === "markdown"
+  return ext === "md" || ext === "markdown" || BUREAUTIQUE.indexOf(ext) >= 0
+}
+
+function texteSimple(nom) {
+  return BUREAUTIQUE.indexOf(extension(nom)) >= 0
+}
+
+// Début du texte d'un document, pour un Text en PlainText : lignes vides et blancs en trop
+// retirés, « lignesMax » paragraphes au plus.
+function apercuSimple(texte, lignesMax) {
+  var lignes = String(texte || "").split("\n")
+    .map(function(l) { return l.replace(/\s+/g, " ").trim() })
+    .filter(function(l) { return l })
+  if (lignes.length <= lignesMax) return lignes.join("\n\n")
+  return lignes.slice(0, lignesMax).join("\n\n") + "\n\n…"
+}
+
+// Durée (millisecondes) et étiquettes d'un morceau d'après « open-file.sh --tags » : lignes
+// « duration=12.5 », « TAG:title=… » ; la casse des clés varie d'un format à l'autre, et la
+// première valeur trouvée est gardée. Les valeurs viennent du fichier : elles sont bornées.
+function etiquettes(texte) {
+  var infos = { duree: 0, titre: "", artiste: "", album: "" }
+  var noms = { title: "titre", artist: "artiste", album: "album" }
+  var lignes = String(texte || "").split("\n")
+  for (var i = 0; i < lignes.length; i++) {
+    var egal = lignes[i].indexOf("=")
+    if (egal <= 0) continue
+    var cle = lignes[i].slice(0, egal).toLowerCase().replace(/^tag:/, "")
+    var valeur = lignes[i].slice(egal + 1).trim().slice(0, 200)
+    if (cle === "duration") {
+      var secondes = parseFloat(valeur)
+      if (secondes > 0 && isFinite(secondes) && !infos.duree) infos.duree = Math.round(secondes * 1000)
+    } else if (noms[cle] && valeur && !infos[noms[cle]]) {
+      infos[noms[cle]] = valeur
+    }
+  }
+  return infos
 }
 
 // Texte Markdown prêt à être affiché dans le panneau, limité à « lignesMax » lignes. Le
@@ -379,4 +419,62 @@ function apercuMarkdown(texte, lignesMax) {
   }
   if (ouvert !== "") gardees.push(ouvert)
   return gardees.join("\n") + "\n\n…"
+}
+
+// Groupe d'une ligne de la liste, pour ses intertitres. Sans recherche : les fichiers déjà
+// ouverts d'ici (« habitues »), puis les autres, du plus récent au plus ancien (« recents »).
+// Avec une recherche : trouvés par leur nom ou leur dossier (« nom »), ou par leur contenu
+// (« contenu », ceux qui portent un extrait).
+function groupe(entree, recherche, scores) {
+  if (entree.extrait) return "contenu"
+  if (normaliser(recherche).split(/\s+/).filter(function(m) { return m }).length > 0) return "nom"
+  return scores && scores[cle(entree)] > 0 ? "habitues" : "recents"
+}
+
+// Texte sans danger dans un Text en StyledText : aucune balise du texte reçu n'y survit.
+function echapper(texte) {
+  return String(texte).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+// Le nom d'un fichier avec, en gras, les passages qui répondent aux mots de la recherche
+// (accents et casse ignorés, comme dans le filtre). Rend du StyledText : le nom est échappé,
+// seules les balises <b> ajoutées ici s'y trouvent. Un mot retrouvé grâce à une faute
+// pardonnée, ou dans le dossier, ne met rien en gras.
+function surligner(nom, recherche) {
+  var texte = String(nom || "")
+  var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
+  if (mots.length === 0) return echapper(texte)
+
+  // La clé normalisée, et pour chacun de ses caractères sa place dans le nom d'origine
+  // (un caractère peut en donner aucun, un accent détaché, ou plusieurs).
+  var caracteres = Array.from(texte), clef = "", places = [], i, j
+  for (i = 0; i < caracteres.length; i++) {
+    var n = normaliser(caracteres[i])
+    for (j = 0; j < n.length; j++) { clef += n.charAt(j); places.push(i) }
+  }
+  var gras = []
+  for (i = 0; i < mots.length; i++) {
+    var depuis = clef.indexOf(mots[i])
+    while (depuis >= 0) {
+      for (j = depuis; j < depuis + mots[i].length; j++) gras[places[j]] = true
+      depuis = clef.indexOf(mots[i], depuis + 1)
+    }
+  }
+  // Un accent détaché suit le sort de la lettre qu'il coiffe.
+  for (i = 1; i < caracteres.length; i++)
+    if (normaliser(caracteres[i]) === "" && gras[i - 1]) gras[i] = true
+
+  var sortie = "", ouvert = false
+  for (i = 0; i < caracteres.length; i++) {
+    if (!!gras[i] !== ouvert) { sortie += ouvert ? "</b>" : "<b>"; ouvert = !ouvert }
+    sortie += echapper(caracteres[i])
+  }
+  return sortie + (ouvert ? "</b>" : "")
+}
+
+// Extension d'un fichier en capitales, pour l'étiquette du volet d'aperçu : « PDF », « DOCX ».
+// Rien si elle est absente ou trop longue pour en être une.
+function etiquette(nom) {
+  var ext = extension(nom)
+  return /^[a-z0-9]{1,5}$/.test(ext) ? ext.toUpperCase() : ""
 }

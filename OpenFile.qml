@@ -60,6 +60,13 @@ Item {
   property string textePour: ""
   property bool texteEnAttente: false
   readonly property bool selectionEnTexte: selection !== null && Recherche.aTexte(selection.nom)
+  // Vrai quand ce texte est celui d'un document bureautique : il s'affiche tel quel.
+  property bool texteSimple: false
+  // Durée et étiquettes du morceau sélectionné (voir Recherche.etiquettes) : nul tant
+  // qu'elles ne sont pas lues.
+  property var infosAudio: null
+  property string infosPour: ""
+  property bool infosEnAttente: false
   // Vidéo ou morceau lu dans le volet d'aperçu : vide tant que Tab ne l'a pas demandé.
   property string lecturePour: ""
   property string lectureGenre: ""
@@ -82,11 +89,18 @@ Item {
   property color selectedBackground: Commons.Color.menu.selectedBackground
   property color selectedText: Commons.Color.menu.selectedText
   readonly property int cornerRadius: Style.cornerRadius
+  // Traits de séparation et fonds discrets, tirés de la couleur du texte : ils suivent le
+  // thème, clair ou sombre.
+  readonly property color trait: Util.alpha(foreground, 0.12)
+  readonly property color voile: Util.alpha(foreground, 0.05)
+  readonly property color capuchon: Util.alpha(foreground, 0.10)
+  readonly property color accent: Commons.Color.accent
+  readonly property int footerHeight: Style.font.body + Style.spacing.controlPaddingY * 2 + Style.space(4)
   property string fontFamily: Style.font.menuFamily
   property int contentMargin: Style.spacing.panelPadding
   property int contentSpacing: Style.spacing.md
-  property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
-  property int rowHeight: Style.font.title + Style.font.body + Style.spacing.controlPaddingY * 2 + Style.space(6)
+  property int headerHeight: Style.font.heading + Style.spacing.controlPaddingY * 2 + Style.space(14)
+  property int rowHeight: Style.font.title + Style.font.body + Style.spacing.controlPaddingY * 2 + Style.space(10)
   property int cardWidth: Math.min(Style.space(1040), panel.width - Style.gapsOut * 2)
   property int cardHeight: Math.min(Style.space(620), panel.height - Style.gapsOut * 2)
 
@@ -146,6 +160,20 @@ Item {
     if (root.opened && root.listeLue) root.rebuildDisplay()
   }
 
+  // Ce que la liste montre d'un fichier : son nom avec les lettres trouvées en gras, son
+  // dossier ou le passage trouvé, sa date, et le groupe sous lequel il est rangé.
+  function ligne(e) {
+    return {
+      nom: e.nom,
+      riche: Recherche.surligner(e.nom, root.filterText),
+      dossier: e.dossier,
+      extrait: e.extrait || "",
+      quand: root.dateCourte(e.date),
+      groupe: Recherche.groupe(e, root.filterText, root.scores),
+      glyphe: Recherche.icone(Recherche.genre(e.nom))
+    }
+  }
+
   function rebuildDisplay() {
     var resultat = Recherche.filtrer(root.entrees, root.filterText, root.limite, root.scores)
     root.lignes = resultat.lignes
@@ -154,7 +182,7 @@ Item {
     displayModel.clear()
     for (var i = 0; i < resultat.lignes.length; i++) {
       var e = resultat.lignes[i]
-      displayModel.append({ nom: e.nom, dossier: e.dossier, extrait: "", glyphe: Recherche.icone(Recherche.genre(e.nom)) })
+      displayModel.append(root.ligne(e))
     }
 
     if (selectedIndex >= displayModel.count) selectedIndex = Math.max(0, displayModel.count - 1)
@@ -196,7 +224,7 @@ Item {
     if (resultat.ajoutes === 0) return
     for (var i = avant; i < resultat.lignes.length; i++) {
       var e = resultat.lignes[i]
-      displayModel.append({ nom: e.nom, dossier: e.dossier, extrait: e.extrait, glyphe: Recherche.icone(Recherche.genre(e.nom)) })
+      displayModel.append(root.ligne(e))
     }
     root.lignes = resultat.lignes
     root.total += resultat.ajoutes
@@ -276,10 +304,12 @@ Item {
   function demanderApercu() {
     root.apercuSource = ""
     root.texteApercu = ""
+    root.infosAudio = null
     root.lecturePour = ""
     delaiApercu.stop()
     if (!root.opened || !root.cheminSelection) return
-    if (Recherche.aMiniature(root.genreSelection) || root.selectionEnTexte) delaiApercu.restart()
+    if (Recherche.aMiniature(root.genreSelection) || root.selectionEnTexte || root.genreSelection === "audio")
+      delaiApercu.restart()
   }
 
   // Lance ou arrête la lecture de la vidéo ou du morceau sélectionné. Rien n'est lu sans
@@ -313,14 +343,39 @@ Item {
   }
 
   function texteRecu(texte) {
-    if (root.opened && root.textePour === root.cheminSelection)
-      root.texteApercu = Recherche.apercuMarkdown(texte, root.lignesApercu)
+    if (!root.opened || root.textePour !== root.cheminSelection) return
+    root.texteSimple = Recherche.texteSimple(root.selection.nom)
+    root.texteApercu = root.texteSimple
+      ? Recherche.apercuSimple(texte, root.lignesApercu)
+      : Recherche.apercuMarkdown(texte, root.lignesApercu)
+  }
+
+  // Lit la durée et les étiquettes du morceau sélectionné. Le fichier est seulement décrit,
+  // par ffprobe dans le bac à sable : rien n'est joué avant Tab.
+  function lancerInfos() {
+    if (lectureInfos.running) {
+      root.infosEnAttente = true
+      return
+    }
+    root.infosEnAttente = false
+    root.infosPour = root.cheminSelection
+    lectureInfos.command = ["bash", root.script, "--tags", root.infosPour]
+    lectureInfos.running = true
+  }
+
+  function infosRecues(texte) {
+    if (root.opened && root.infosPour === root.cheminSelection)
+      root.infosAudio = Recherche.etiquettes(texte)
   }
 
   function lancerApercu() {
     if (!root.opened || !root.cheminSelection) return
     if (root.selectionEnTexte) {
       root.lancerTexte()
+      return
+    }
+    if (root.genreSelection === "audio") {
+      root.lancerInfos()
       return
     }
     if (!Recherche.aMiniature(root.genreSelection)) return
@@ -345,6 +400,15 @@ Item {
     return Qt.locale(Commons.I18n.formatLocale).toString(new Date(secondes * 1000), "d MMM yyyy, HH:mm")
   }
 
+  // Date d'une ligne de la liste, au plus court : l'heure aujourd'hui, le jour cette année,
+  // sinon le mois et l'année.
+  function dateCourte(secondes) {
+    var date = new Date(secondes * 1000), maintenant = new Date()
+    var locale = Qt.locale(Commons.I18n.formatLocale)
+    if (date.toDateString() === maintenant.toDateString()) return locale.toString(date, "HH:mm")
+    return locale.toString(date, date.getFullYear() === maintenant.getFullYear() ? "d MMM" : "MMM yyyy")
+  }
+
   // « 1 fichier », « 37 fichiers », « 200 sur 14 431 fichiers », dans la langue d'Omarchy.
   function decompte(affiches, total) {
     if (total === 0) return strings.t("count.none")
@@ -356,7 +420,7 @@ Item {
   // « · indexation : 312 fichiers restants » tant que l'index du contenu n'a pas tout lu.
   function indexation(restants) {
     if (restants <= 0) return ""
-    return "  ·  " + strings.tn("index.pending", restants).arg(Commons.I18n.formatNumber(restants, 0))
+    return strings.tn("index.pending", restants).arg(Commons.I18n.formatNumber(restants, 0))
   }
 
   // « 2,1 Mo » ou « 2.1 MB » : unités et séparateur décimal de la langue.
@@ -429,6 +493,15 @@ Item {
     onRunningChanged: if (!running && root.texteEnAttente && root.selectionEnTexte) root.lancerTexte()
   }
 
+  Process {
+    id: lectureInfos
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.infosRecues(text)
+    }
+    onRunningChanged: if (!running && root.infosEnAttente && root.genreSelection === "audio") root.lancerInfos()
+  }
+
   Timer {
     id: delaiApercu
     interval: 70
@@ -441,6 +514,77 @@ Item {
     font.family: root.fontFamily
     font.pixelSize: Style.font.body
     elide: Text.ElideMiddle
+  }
+
+  // Intertitre : petites capitales espacées, en retrait.
+  component Intertitre: Texte {
+    opacity: 0.55
+    font.pixelSize: Style.font.caption
+    font.capitalization: Font.AllUppercase
+    font.letterSpacing: Style.space(1)
+    elide: Text.ElideRight
+  }
+
+  // Une touche dessinée comme une touche, et ce qu'elle fait.
+  component Touche: Row {
+    id: touche
+    property string touches
+    property string effet
+    spacing: Style.spacing.sm
+    Rectangle {
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.max(capuchonTexte.implicitWidth + Style.space(10), height)
+      height: capuchonTexte.implicitHeight + Style.space(4)
+      radius: Math.min(Style.space(4), root.cornerRadius)
+      color: root.capuchon
+      Texte {
+        id: capuchonTexte
+        anchors.centerIn: parent
+        text: touche.touches
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideNone
+      }
+    }
+    Texte {
+      anchors.verticalCenter: parent.verticalCenter
+      text: touche.effet
+      opacity: 0.62
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideNone
+    }
+  }
+
+  // Une ligne « Dossier   ~/Documents » du volet d'aperçu.
+  component Detail: Item {
+    id: detail
+    property string titre
+    property string valeur
+    width: parent ? parent.width : 0
+    height: valeurTexte.implicitHeight
+    Texte {
+      id: titreTexte
+      width: Style.space(84)
+      text: detail.titre
+      opacity: 0.55
+      elide: Text.ElideRight
+    }
+    Texte {
+      id: valeurTexte
+      anchors.left: titreTexte.right
+      anchors.right: parent.right
+      text: detail.valeur
+    }
+  }
+
+  // Le curseur du champ de recherche ne clignote que panneau ouvert.
+  Timer {
+    id: clignotement
+    property bool allume: true
+    interval: 530
+    repeat: true
+    running: root.opened
+    onRunningChanged: allume = true
+    onTriggered: allume = !allume
   }
 
   OverlayWindow {
@@ -535,110 +679,222 @@ Item {
         }
       }
 
-      Column {
+      Item {
+        id: contenuCarte
         anchors.fill: parent
         anchors.topMargin: card.contentTopInset
         anchors.rightMargin: card.contentRightInset
         anchors.bottomMargin: card.contentBottomInset
         anchors.leftMargin: card.contentLeftInset
-        spacing: root.contentSpacing
 
-        // Recherche à gauche, nombre de fichiers à droite.
-        Item {
+        // Le champ de recherche : une loupe, le texte et son curseur, puis le décompte.
+        Rectangle {
+          id: champ
           width: parent.width
           height: root.headerHeight
+          radius: root.cornerRadius
+          color: root.voile
+          border.width: 1
+          border.color: root.trait
+
+          Text {
+            id: loupe
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.leftMargin: Style.spacing.xxl
+            anchors.verticalCenter: parent.verticalCenter
+            text: String.fromCodePoint(0xF0349)
+            color: root.foreground
+            opacity: 0.6
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.heading + Style.space(2)
+          }
 
           Texte {
-            anchors.left: parent.left
-            anchors.right: compte.left
-            anchors.rightMargin: root.contentSpacing
+            id: saisie
+            anchors.left: loupe.right
+            anchors.leftMargin: Style.spacing.xl
             anchors.verticalCenter: parent.verticalCenter
-            text: root.filterText || strings.t("search.placeholder")
-            opacity: root.filterText ? 1 : 0.58
+            width: Math.min(implicitWidth, compte.x - x - Style.spacing.xxl)
+            text: root.filterText
+            font.pixelSize: Style.font.heading
+            // Un texte trop long garde sa fin sous les yeux : c'est là qu'on tape.
+            elide: Text.ElideLeft
+          }
+
+          Rectangle {
+            anchors.left: saisie.right
+            anchors.leftMargin: root.filterText ? Style.space(2) : 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(1, Style.space(2))
+            height: Style.font.heading + Style.space(4)
+            color: root.accent
+            visible: clignotement.allume
+          }
+
+          Texte {
+            anchors.left: saisie.right
+            anchors.leftMargin: Style.space(8)
+            anchors.right: compte.left
+            anchors.rightMargin: Style.spacing.xxl
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.filterText === ""
+            text: strings.t("search.placeholder")
+            opacity: 0.45
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
           }
 
-          Texte {
+          Row {
             id: compte
             anchors.right: parent.right
+            anchors.rightMargin: Style.spacing.xxl
             anchors.verticalCenter: parent.verticalCenter
-            text: root.listeLue
-              ? root.decompte(root.lignes.length, root.total) + root.indexation(root.restants)
-              : strings.t("list.loading")
-            opacity: 0.58
+            spacing: Style.spacing.lg
+
+            // Un point d'accent tant que la recherche dans le contenu n'a pas répondu.
+            Rectangle {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(6)
+              height: width
+              radius: width / 2
+              color: root.accent
+              visible: root.contenuEnCours
+            }
+            Texte {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.restants > 0
+              text: root.indexation(root.restants)
+              opacity: 0.5
+              font.pixelSize: Style.font.bodySmall
+              elide: Text.ElideNone
+            }
+            Texte {
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.listeLue ? root.decompte(root.lignes.length, root.total) : strings.t("list.loading")
+              opacity: 0.6
+              elide: Text.ElideNone
+            }
           }
         }
 
-        Row {
+        // Liste à gauche, aperçu à droite, un trait entre les deux.
+        Item {
+          id: corps
+          anchors.top: champ.bottom
+          anchors.topMargin: root.contentSpacing + Style.space(4)
+          anchors.bottom: pied.top
+          anchors.bottomMargin: Style.spacing.xxl
           width: parent.width
-          height: parent.height - root.headerHeight - root.contentSpacing
-          spacing: root.contentSpacing
 
           Item {
             id: listPane
-            width: Math.round((parent.width - parent.spacing) * 0.56)
+            width: Math.round(parent.width * 0.54)
             height: parent.height
 
             ListView {
               id: resultList
               anchors.fill: parent
+              anchors.rightMargin: Style.spacing.xxl
               model: displayModel
               clip: true
               boundsBehavior: Flickable.StopAtBounds
+
+              section.property: "groupe"
+              section.delegate: Item {
+                required property string section
+                width: resultList.width
+                height: Style.font.caption + Style.space(18)
+                Intertitre {
+                  anchors.left: parent.left
+                  anchors.leftMargin: Style.spacing.md
+                  anchors.right: parent.right
+                  anchors.bottom: parent.bottom
+                  anchors.bottomMargin: Style.space(6)
+                  text: strings.t("group." + parent.section)
+                }
+              }
 
               delegate: Rectangle {
                 id: row
                 required property int index
                 required property string nom
+                required property string riche
                 required property string dossier
                 required property string extrait
+                required property string quand
                 required property string glyphe
 
                 readonly property bool hasCursor: index === root.selectedIndex
+                readonly property color encre: hasCursor ? root.selectedText : root.foreground
 
                 width: resultList.width
                 height: root.rowHeight
                 radius: root.cornerRadius
                 color: hasCursor ? root.selectedBackground : "transparent"
 
-                Text {
+                // L'icône du genre, sur une pastille.
+                Rectangle {
                   id: icon
-                  textFormat: Text.PlainText
                   anchors.left: parent.left
                   anchors.leftMargin: Style.spacing.md
                   anchors.verticalCenter: parent.verticalCenter
-                  width: Style.font.heading + Style.space(6)
-                  text: row.glyphe
-                  color: row.hasCursor ? root.selectedText : root.foreground
-                  opacity: row.hasCursor ? 1 : 0.7
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.heading
-                  horizontalAlignment: Text.AlignHCenter
+                  width: root.rowHeight - Style.space(14)
+                  height: width
+                  radius: Math.min(Style.space(6), root.cornerRadius)
+                  color: row.hasCursor ? Util.alpha(row.encre, 0.14) : root.voile
+                  Text {
+                    textFormat: Text.PlainText
+                    anchors.centerIn: parent
+                    text: row.glyphe
+                    color: row.encre
+                    opacity: row.hasCursor ? 1 : 0.75
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.heading
+                  }
+                }
+
+                Texte {
+                  id: date
+                  anchors.right: parent.right
+                  anchors.rightMargin: Style.spacing.xl
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: row.quand
+                  color: row.encre
+                  opacity: 0.5
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideNone
                 }
 
                 Column {
                   anchors.left: icon.right
-                  anchors.leftMargin: Style.spacing.md
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
+                  anchors.leftMargin: Style.spacing.xl
+                  anchors.right: date.left
+                  anchors.rightMargin: Style.spacing.xl
                   anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.space(2)
+                  spacing: Style.space(3)
 
-                  Texte {
+                  // Le nom, lettres trouvées en gras. Search.js l'a échappé : aucune balise
+                  // venue du nom du fichier n'y survit (voir surligner et ses tests).
+                  Text {
                     width: parent.width
-                    text: row.nom
-                    color: row.hasCursor ? root.selectedText : root.foreground
+                    textFormat: Text.StyledText
+                    text: row.riche
+                    color: row.encre
+                    font.family: root.fontFamily
                     font.pixelSize: Style.font.title
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                   }
 
                   // Un fichier trouvé par son contenu montre le passage, pas son dossier
                   // (qui reste affiché dans le volet d'aperçu).
                   Texte {
                     width: parent.width
-                    text: row.extrait !== "" ? row.extrait : row.dossier
-                    color: row.hasCursor ? root.selectedText : root.foreground
-                    opacity: 0.62
+                    text: row.extrait !== "" ? "« " + row.extrait + " »" : row.dossier
+                    color: row.encre
+                    opacity: 0.6
+                    font.pixelSize: Style.font.bodySmall
                     font.italic: row.extrait !== ""
                     elide: row.extrait !== "" ? Text.ElideRight : Text.ElideMiddle
                   }
@@ -664,84 +920,265 @@ Item {
               }
             }
 
-            Texte {
-              anchors.centerIn: parent
-              width: parent.width - 2 * root.contentMargin
+            // Rien à montrer : la loupe en grand, ce qui a été cherché, et quoi essayer.
+            Column {
+              // Sans fichier, pas d'aperçu : le message prend le milieu du panneau.
+              x: (corps.width - width) / 2
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(corps.width - 2 * root.contentMargin, Style.space(520))
               visible: root.listeLue && displayModel.count === 0 && !root.contenuEnCours
-              text: strings.t("list.noMatch").arg(root.filterText)
-              opacity: 0.7
-              font.pixelSize: Style.font.title
-              horizontalAlignment: Text.AlignHCenter
-              elide: Text.ElideRight
+              spacing: Style.spacing.lg
+
+              Text {
+                textFormat: Text.PlainText
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: String.fromCodePoint(0xF0349)
+                color: root.foreground
+                opacity: 0.22
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.displayLarge * 1.6
+              }
+              Texte {
+                width: parent.width
+                text: root.filterText ? strings.t("list.noMatch").arg(root.filterText) : strings.t("count.none")
+                font.pixelSize: Style.font.title
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+              }
+              Texte {
+                width: parent.width
+                visible: root.filterText !== ""
+                text: strings.t("list.noMatchHint")
+                opacity: 0.55
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideNone
+                wrapMode: Text.WordWrap
+              }
             }
           }
 
-          // Aperçu du fichier sélectionné : miniature ou icône, puis nom, taille, date, dossier.
+          Rectangle {
+            anchors.left: listPane.right
+            width: 1
+            height: parent.height
+            color: root.trait
+            visible: root.selection !== null
+          }
+
+          // Aperçu du fichier sélectionné : sa vue sur une scène, puis ce qu'on en sait.
           Item {
             id: previewPane
-            width: parent.width - listPane.width - parent.spacing
+            anchors.left: listPane.right
+            anchors.leftMargin: Style.spacing.xxl + 1
+            anchors.right: parent.right
             height: parent.height
             visible: root.selection !== null
 
-            // Menu d'actions, par-dessus l'aperçu.
-            Rectangle {
-              id: menuActions
-              anchors.fill: parent
-              z: 10
-              visible: root.menuOuvert
-              radius: root.cornerRadius
-              color: root.background
+            Column {
+              id: details
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              spacing: Style.space(5)
 
-              MouseArea {
+              Texte {
+                width: parent.width
+                bottomPadding: Style.space(4)
+                text: root.selection ? root.selection.nom : ""
+                font.pixelSize: Style.font.heading
+                elide: Text.ElideNone
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+              }
+              Detail { titre: strings.t("detail.folder"); valeur: root.selection ? root.selection.dossier : "" }
+              Detail { titre: strings.t("detail.size"); valeur: root.selection ? root.tailleLisible(root.selection.taille) : "" }
+              Detail { titre: strings.t("detail.modified"); valeur: root.selection ? root.dateLisible(root.selection.date) : "" }
+            }
+
+            Rectangle {
+              id: scene
+              anchors.top: parent.top
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: details.top
+              anchors.bottomMargin: Style.spacing.xxl
+              radius: root.cornerRadius
+              color: root.voile
+
+              Image {
+                id: thumbnail
                 anchors.fill: parent
-                onClicked: {
-                  root.confirmationPour = ""
-                  root.menuOuvert = false
+                anchors.margins: Style.spacing.xl
+                source: root.apercuSource
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                cache: false
+                smooth: true
+                visible: status === Image.Ready && !root.videoEnLecture
+              }
+
+              // Début d'un fichier Markdown, mis en forme ; ce qui dépasse du volet est coupé.
+              // Les liens ne sont pas actifs : Entrée ouvre le fichier.
+              Item {
+                anchors.fill: parent
+                anchors.margins: Style.spacing.huge
+                clip: true
+                visible: root.texteApercu !== ""
+
+                Text {
+                  width: parent.width
+                  text: root.texteApercu
+                  textFormat: root.texteSimple ? Text.PlainText : Text.MarkdownText
+                  lineHeight: root.texteSimple ? 1.15 : 1
+                  wrapMode: Text.Wrap
+                  color: root.foreground
+                  linkColor: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
                 }
               }
 
+              Loader {
+                id: lecteur
+                anchors.fill: parent
+                anchors.margins: Style.spacing.xl
+                active: root.lecturePour !== ""
+                source: root.lectureGenre === "audio" ? "AudioPreview.qml" : "VideoPreview.qml"
+                onLoaded: item.source = root.adresse(root.lecturePour)
+              }
+
+              // Pas de vue du fichier : son icône, et son extension sur une étiquette.
               Column {
+                id: sansVue
+                anchors.centerIn: parent
+                visible: !thumbnail.visible && !root.videoEnLecture && root.texteApercu === ""
+                spacing: Style.spacing.xl
+
+                Text {
+                  id: bigIcon
+                  textFormat: Text.PlainText
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  text: Recherche.icone(root.genreSelection)
+                  color: root.audioEnLecture ? root.accent : root.foreground
+                  opacity: root.audioEnLecture ? 1 : 0.4
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.displayLarge * 2
+                }
+                Rectangle {
+                  readonly property string nomEtiquette: root.selection ? Recherche.etiquette(root.selection.nom) : ""
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  visible: nomEtiquette !== ""
+                  width: etiquetteTexte.implicitWidth + Style.space(16)
+                  height: etiquetteTexte.implicitHeight + Style.space(6)
+                  radius: Math.min(Style.space(4), root.cornerRadius)
+                  color: root.capuchon
+                  Texte {
+                    id: etiquetteTexte
+                    anchors.centerIn: parent
+                    text: parent.nomEtiquette
+                    opacity: 0.7
+                    font.pixelSize: Style.font.bodySmall
+                    font.letterSpacing: Style.space(1)
+                    elide: Text.ElideNone
+                  }
+                }
+                // Ce que le morceau dit de lui : titre, artiste et album, s'il les porte.
+                Texte {
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  width: Math.min(implicitWidth, scene.width - 2 * Style.spacing.huge)
+                  visible: root.infosAudio !== null && root.infosAudio.titre !== ""
+                  text: root.infosAudio ? root.infosAudio.titre : ""
+                  font.pixelSize: Style.font.title
+                  elide: Text.ElideRight
+                }
+                Texte {
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  width: Math.min(implicitWidth, scene.width - 2 * Style.spacing.huge)
+                  visible: text !== ""
+                  text: root.infosAudio
+                    ? [root.infosAudio.artiste, root.infosAudio.album].filter(function(v) { return v }).join("  ·  ")
+                    : ""
+                  opacity: 0.62
+                  elide: Text.ElideRight
+                }
+                // La durée ; pendant la pré-écoute, la position aussi.
+                Texte {
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  visible: text !== ""
+                  text: root.audioEnLecture
+                    ? Recherche.dureeLisible(lecteur.item.position) + " / " + Recherche.dureeLisible(lecteur.item.duree)
+                    : root.infosAudio && root.infosAudio.duree > 0 ? Recherche.dureeLisible(root.infosAudio.duree) : ""
+                  color: root.audioEnLecture ? root.accent : root.foreground
+                  opacity: root.audioEnLecture ? 1 : 0.7
+                  elide: Text.ElideNone
+                }
+              }
+            }
+
+            // Un clic hors du menu le referme.
+            MouseArea {
+              anchors.fill: parent
+              z: 9
+              visible: root.menuOuvert
+              onClicked: {
+                root.confirmationPour = ""
+                root.menuOuvert = false
+              }
+            }
+
+            // Menu d'actions : une carte au bas du volet, le fichier reste visible au-dessus.
+            Rectangle {
+              id: menuActions
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              z: 10
+              visible: root.menuOuvert
+              height: menuColonne.implicitHeight + 2 * Style.spacing.xl
+              radius: root.cornerRadius
+              color: root.background
+              border.width: 1
+              border.color: Util.alpha(root.foreground, 0.28)
+
+              MouseArea { anchors.fill: parent; onClicked: {} }
+
+              Column {
+                id: menuColonne
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(4)
+                anchors.top: parent.top
+                anchors.margins: Style.spacing.xl
+                spacing: Style.space(2)
 
-                Texte {
+                Intertitre {
                   width: parent.width
-                  bottomPadding: root.contentSpacing
-                  text: root.selection ? root.selection.nom : ""
-                  font.pixelSize: Style.font.title
-                  horizontalAlignment: Text.AlignHCenter
+                  leftPadding: Style.spacing.md
+                  bottomPadding: Style.spacing.md
+                  text: root.confirmationPour !== "" ? strings.t("action." + root.confirmationPour) : strings.t("menu.title")
                 }
 
-                // Confirmation : à la place des actions, l'avertissement et les touches.
+                // Confirmation : à la place des actions, l'avertissement ; les touches sont au pied.
                 Texte {
                   width: parent.width
+                  leftPadding: Style.spacing.md
+                  rightPadding: Style.spacing.md
                   visible: root.confirmationPour !== ""
                   text: strings.t("confirm.title")
+                  color: Commons.Color.urgent
                   font.pixelSize: Style.font.title
-                  horizontalAlignment: Text.AlignHCenter
                   elide: Text.ElideNone
                   wrapMode: Text.WordWrap
                 }
 
                 Texte {
                   width: parent.width
+                  leftPadding: Style.spacing.md
+                  rightPadding: Style.spacing.md
+                  topPadding: Style.spacing.sm
+                  bottomPadding: Style.spacing.md
                   visible: root.confirmationPour !== ""
                   text: strings.t("confirm.body")
                   opacity: 0.8
-                  horizontalAlignment: Text.AlignHCenter
-                  elide: Text.ElideNone
-                  wrapMode: Text.WordWrap
-                }
-
-                Texte {
-                  width: parent.width
-                  visible: root.confirmationPour !== ""
-                  topPadding: root.contentSpacing
-                  text: strings.t("confirm.keys")
-                  opacity: 0.62
-                  horizontalAlignment: Text.AlignHCenter
                   elide: Text.ElideNone
                   wrapMode: Text.WordWrap
                 }
@@ -756,7 +1193,7 @@ Item {
                     readonly property bool active: index === root.menuIndex
 
                     width: parent.width
-                    height: Style.font.title + Style.spacing.controlPaddingY * 2
+                    height: Style.font.title + Style.spacing.controlPaddingY * 2 + Style.space(2)
                     radius: root.cornerRadius
                     color: active ? root.selectedBackground : "transparent"
 
@@ -770,6 +1207,18 @@ Item {
                       font.pixelSize: Style.font.title
                       elide: Text.ElideRight
                     }
+                    // La copie du chemin a son propre raccourci : le menu le rappelle.
+                    Texte {
+                      anchors.right: parent.right
+                      anchors.rightMargin: Style.spacing.md
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: ligneAction.modelData === "copier"
+                      text: "Ctrl C"
+                      color: ligneAction.active ? root.selectedText : root.foreground
+                      opacity: 0.5
+                      font.pixelSize: Style.font.bodySmall
+                      elide: Text.ElideNone
+                    }
 
                     MouseArea {
                       anchors.fill: parent
@@ -782,131 +1231,50 @@ Item {
                 }
               }
             }
+          }
+        }
 
-            Column {
-              id: details
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              spacing: Style.space(4)
+        // Le pied : les touches du moment, toujours au même endroit.
+        Item {
+          id: pied
+          anchors.bottom: parent.bottom
+          width: parent.width
+          height: root.footerHeight
+          clip: true
 
-              Texte {
-                width: parent.width
-                text: root.selection ? root.selection.nom : ""
-                font.pixelSize: Style.font.title
-                horizontalAlignment: Text.AlignHCenter
-              }
+          Rectangle { width: parent.width; height: 1; color: root.trait }
 
-              Texte {
-                width: parent.width
-                text: root.selection
-                  ? root.tailleLisible(root.selection.taille) + "  ·  " + root.dateLisible(root.selection.date)
-                  : ""
-                opacity: 0.62
-                horizontalAlignment: Text.AlignHCenter
-              }
+          Row {
+            anchors.left: parent.left
+            anchors.leftMargin: Style.spacing.md
+            anchors.bottom: parent.bottom
+            spacing: Style.spacing.huge
+            readonly property bool enConfirmation: root.confirmationPour !== ""
+            readonly property bool enMenu: root.menuOuvert && !enConfirmation
+            readonly property bool enListe: !root.menuOuvert && !enConfirmation && root.selection !== null
 
-              Texte {
-                width: parent.width
-                text: root.selection ? root.selection.dossier : ""
-                opacity: 0.62
-                horizontalAlignment: Text.AlignHCenter
-              }
-
-              // Raccourcis : sur une ligne si elle tient dans le volet, sinon un par ligne.
-              // Rien n'est coupé, quelles que soient la résolution et la langue.
-              Texte {
-                id: raccourcis
-                readonly property var liste: Recherche.seLit(root.genreSelection)
-                  ? [strings.t("hint.open"), strings.t("hint.reveal"), strings.t("hint.actions"), strings.t("hint.play")]
-                  : [strings.t("hint.open"), strings.t("hint.reveal"), strings.t("hint.actions")]
-
-                width: parent.width
-                topPadding: Style.space(6)
-                text: mesureRaccourcis.implicitWidth <= width ? mesureRaccourcis.text : liste.join("\n")
-                opacity: 0.62
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideNone
-                wrapMode: Text.WordWrap
-              }
-
-              Texte {
-                id: mesureRaccourcis
-                visible: false
-                height: 0
-                text: raccourcis.liste.join("  ·  ")
-              }
+            Touche { visible: parent.enListe; touches: strings.t("key.enter"); effet: strings.t("key.open") }
+            Touche { visible: parent.enListe; touches: "Ctrl " + strings.t("key.enter"); effet: strings.t("key.reveal") }
+            Touche { visible: parent.enListe; touches: "Alt " + strings.t("key.enter"); effet: strings.t("key.actions") }
+            Touche {
+              visible: parent.enListe && Recherche.seLit(root.genreSelection)
+              touches: "Tab"
+              effet: root.lecturePour !== "" ? strings.t("key.stop") : strings.t("key.play")
             }
+            Touche { visible: parent.enListe; touches: "Ctrl C"; effet: strings.t("key.copy") }
 
-            Item {
-              anchors.top: parent.top
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: details.top
-              anchors.bottomMargin: root.contentSpacing
+            Touche { visible: parent.enMenu; touches: "↑ ↓"; effet: strings.t("key.choose") }
+            Touche { visible: parent.enMenu; touches: strings.t("key.enter"); effet: strings.t("key.run") }
+            Touche { visible: parent.enConfirmation; touches: strings.t("key.enter"); effet: strings.t("key.continue") }
+          }
 
-              Image {
-                id: thumbnail
-                anchors.fill: parent
-                source: root.apercuSource
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                cache: false
-                smooth: true
-                visible: status === Image.Ready && !root.videoEnLecture
-              }
-
-              // Début d'un fichier Markdown, mis en forme ; ce qui dépasse du volet est coupé.
-              // Les liens ne sont pas actifs : Entrée ouvre le fichier.
-              Item {
-                anchors.fill: parent
-                clip: true
-                visible: root.texteApercu !== ""
-
-                Text {
-                  width: parent.width
-                  text: root.texteApercu
-                  textFormat: Text.MarkdownText
-                  wrapMode: Text.Wrap
-                  color: root.foreground
-                  linkColor: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                }
-              }
-
-              Loader {
-                id: lecteur
-                anchors.fill: parent
-                active: root.lecturePour !== ""
-                source: root.lectureGenre === "audio" ? "AudioPreview.qml" : "VideoPreview.qml"
-                onLoaded: item.source = root.adresse(root.lecturePour)
-              }
-
-              Text {
-                anchors.centerIn: parent
-                id: bigIcon
-                textFormat: Text.PlainText
-                visible: !thumbnail.visible && !root.videoEnLecture && root.texteApercu === ""
-                text: Recherche.icone(root.genreSelection)
-                color: root.foreground
-                opacity: root.audioEnLecture ? 0.9 : 0.35
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.displayLarge * 2
-              }
-
-              // Pré-écoute en cours : position et durée du morceau.
-              Texte {
-                anchors.top: bigIcon.bottom
-                anchors.topMargin: root.contentSpacing
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: root.audioEnLecture
-                text: root.audioEnLecture
-                  ? Recherche.dureeLisible(lecteur.item.position) + " / " + Recherche.dureeLisible(lecteur.item.duree)
-                  : ""
-                opacity: 0.7
-              }
-            }
+          Touche {
+            anchors.right: parent.right
+            anchors.rightMargin: Style.spacing.md
+            anchors.bottom: parent.bottom
+            touches: "Esc"
+            effet: root.menuOuvert || root.confirmationPour !== "" ? strings.t("key.back")
+                 : root.filterText ? strings.t("key.clear") : strings.t("key.close")
           }
         }
       }

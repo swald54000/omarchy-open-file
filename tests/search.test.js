@@ -353,3 +353,58 @@ test('apercuMarkdown : limité à un nombre de lignes, bloc de code refermé', (
   assert.equal(R.apercuMarkdown('a\nb\n', 2), 'a\nb\n')
   assert.equal(R.apercuMarkdown('', 10), '')
 })
+
+test('groupe : habitués et récents sans recherche, nom et contenu avec', () => {
+  const e = entrees[0]
+  assert.equal(R.groupe(e, '', {}), 'recents')
+  assert.equal(R.groupe(e, '  ', { [R.cle(e)]: 0.4 }), 'habitues')
+  assert.equal(R.groupe(e, 'notes', { [R.cle(e)]: 0.4 }), 'nom')
+  assert.equal(R.groupe({ ...e, extrait: 'un passage' }, 'notes', {}), 'contenu')
+})
+
+test('surligner : les passages trouvés en gras, accents et casse ignorés', () => {
+  assert.equal(R.surligner('Événement.odt', 'evene'), '<b>Événe</b>ment.odt')
+  assert.equal(R.surligner('IMG_0042.HEIC', 'img heic'), '<b>IMG</b>_0042.<b>HEIC</b>')
+  assert.equal(R.surligner('notes.txt', ''), 'notes.txt')
+  assert.equal(R.surligner('notes.txt', 'absent'), 'notes.txt')
+  // Nom écrit avec des accents détachés (NFD), comme certains disques les rendent.
+  assert.equal(R.surligner('Ev́ènement', 'eve'), '<b>Ev́è</b>nement')
+})
+
+test('surligner : un nom en forme de balise reste du texte', () => {
+  const piege = '<img src="https://example.invalid/t">&amp;.png'
+  const rendu = R.surligner(piege, 'img')
+  assert.equal(rendu, '&lt;<b>img</b> src="https://example.invalid/t"&gt;&amp;amp;.png')
+  assert.ok(!/<(?!\/?b>)/.test(rendu), 'aucune autre balise que <b>')
+  assert.ok(!/<(?!\/?b>)/.test(R.surligner('<b onclick=x>a</b><script>', 'script')))
+})
+
+test('etiquette : l’extension en capitales, ou rien', () => {
+  assert.equal(R.etiquette('rapport.PDF'), 'PDF')
+  assert.equal(R.etiquette('archive.tar.gz'), 'GZ')
+  assert.equal(R.etiquette('sans-extension'), '')
+  assert.equal(R.etiquette('notes.unelongueextension'), '')
+})
+
+test('aTexte : Markdown et documents bureautiques ; texteSimple pour les seconds', () => {
+  assert.ok(R.aTexte('notes.md') && !R.texteSimple('notes.md'))
+  assert.ok(R.aTexte('Lettre.DOCX') && R.texteSimple('Lettre.DOCX'))
+  assert.ok(R.aTexte('tableau.ods') && R.texteSimple('tableau.ods'))
+  assert.ok(!R.aTexte('notes.txt') && !R.texteSimple('notes.txt'))
+})
+
+test('apercuSimple : paragraphes nettoyés, coupés au-delà de la limite', () => {
+  assert.equal(R.apercuSimple('  Un   titre \n\n\n\tPremier paragraphe.\n', 80), 'Un titre\n\nPremier paragraphe.')
+  assert.equal(R.apercuSimple('a\nb\nc', 2), 'a\n\nb\n\n…')
+  assert.equal(R.apercuSimple('', 80), '')
+})
+
+test('etiquettes : durée et étiquettes, quelle que soit la casse des clés', () => {
+  const infos = R.etiquettes('duration=183.42\nTAG:TITLE=Le titre\nTAG:artist=Elle\nTAG:title=Autre\nbruit\n')
+  assert.equal(infos.duree, 183420)
+  assert.equal(infos.titre, 'Le titre')
+  assert.equal(infos.artiste, 'Elle')
+  assert.equal(infos.album, '')
+  assert.equal(R.etiquettes('duration=N/A\n').duree, 0)
+  assert.equal(R.etiquettes('TAG:title=' + 'x'.repeat(500)).titre.length, 200)
+})

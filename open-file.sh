@@ -9,7 +9,10 @@
 #   open-file.sh --preview <fichier> affiche le chemin d'une miniature PNG (image, PDF,
 #                                    vidéo), ou rien si le fichier n'en a pas
 #   open-file.sh --text <fichier>    affiche le début du fichier (64 ko au plus) si c'est du
-#                                    texte, pour l'aperçu des fichiers Markdown ; sinon rien
+#                                    texte, ou le texte d'un document bureautique (docx, odt,
+#                                    ods, odp, xlsx, pptx), pour le volet d'aperçu ; sinon rien
+#   open-file.sh --tags <fichier>    affiche la durée et les étiquettes d'un morceau (ffprobe),
+#                                    une par ligne « clé=valeur »
 #   open-file.sh --open <fichier>    ouvre le fichier avec son application, et le note dans
 #                                    le journal d'usage
 #   open-file.sh --usage             affiche le journal d'usage : une ligne par ouverture,
@@ -150,12 +153,44 @@ apercu() {
 # Début du texte de $1 pour le volet d'aperçu : 64 ko au plus, rien si le fichier contient
 # des octets nuls (ce n'est pas du texte) ; ce qui n'est pas de l'UTF-8 est retiré. Aucun
 # décodeur n'intervient : le fichier est seulement lu.
+# Texte d'un document bureautique : ses paragraphes, un par ligne. Le fichier est une archive
+# venue de n'importe où : elle est ouverte dans le bac à sable, et sa lecture est bornée.
+texte_bureautique() {
+  local fichier=$1 membre=$2
+  command -v unzip >/dev/null || return 0
+  cloisonner "$fichier"
+  # shellcheck disable=SC2086  # $membre peut être un motif (les diapositives d'un .pptx).
+  borner unzip -p "$fichier" $membre 2>/dev/null | head -c 4194304 |
+    sed -e 's:</w\:p>\|</text\:p>\|</text\:h>\|</a\:p>\|</si>:\n:g' -e 's/<[^>]*>//g' \
+      -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&amp;/\&/g' |
+    head -c 65536 | iconv -f utf-8 -t utf-8 -c 2>/dev/null || true
+}
+
 texte() {
-  local fichier=$1
+  local fichier=$1 extension
   [[ -f $fichier && -r $fichier ]] || return 0
+  extension=${fichier##*.}
+  case ${extension,,} in
+    docx) texte_bureautique "$fichier" word/document.xml; return 0 ;;
+    odt | ods | odp) texte_bureautique "$fichier" content.xml; return 0 ;;
+    xlsx) texte_bureautique "$fichier" xl/sharedStrings.xml; return 0 ;;
+    pptx) texte_bureautique "$fichier" 'ppt/slides/slide*.xml'; return 0 ;;
+  esac
   # grep -I tient pour binaire, donc sans correspondance, ce qui contient un octet nul.
   head -c 65536 -- "$fichier" | LC_ALL=C grep -Iq . || return 0
   head -c 65536 -- "$fichier" | iconv -f utf-8 -t utf-8 -c 2>/dev/null || true
+}
+
+# Durée et étiquettes d'un morceau, une par ligne « clé=valeur » (duration, TAG:title…), lues
+# par ffprobe dans le bac à sable. Rien si l'outil manque ou ne reconnaît pas le fichier.
+etiquettes() {
+  local fichier=$1
+  [[ -f $fichier && -r $fichier ]] || return 0
+  command -v ffprobe >/dev/null || return 0
+  cloisonner "$fichier"
+  borner ffprobe -v quiet -of default=noprint_wrappers=1 \
+    -show_entries 'format=duration:format_tags=title,artist,album:stream_tags=title,artist,album' \
+    -- "$fichier" 2>/dev/null | head -c 4096 || true
 }
 
 # Le corps d'une notification est lu comme du balisage : un nom de fichier n'y écrit pas
@@ -268,6 +303,9 @@ case ${1:-} in
   --text)
     texte "${2:?missing file}"
     ;;
+  --tags)
+    etiquettes "${2:?missing file}"
+    ;;
   --open)
     ouvrir "${2:?missing file}"
     ;;
@@ -284,7 +322,7 @@ case ${1:-} in
     demander "${2:?missing file}" "${3:?missing instruction}"
     ;;
   *)
-    echo "Usage: open-file.sh --list | --usage | --preview <file> | --text <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
+    echo "Usage: open-file.sh --list | --usage | --preview <file> | --text <file> | --tags <file> | --open <file> | --reveal <file> | --copy <file> | --ask <file> <instruction>" >&2
     exit 2
     ;;
 esac
