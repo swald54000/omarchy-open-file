@@ -81,6 +81,24 @@ Item {
   // Dossier de téléchargements noté « ~/… », relu à chaque ouverture (xdg-user-dir).
   property string dossierTelechargements: "~/Downloads"
 
+  // Formulaire ouvert sur un fichier : « nommer », « deplacer », sinon vide. Le fichier visé
+  // est retenu à l'ouverture : c'est lui qui sera touché, quoi que devienne la sélection.
+  property string formulaire: ""
+  property string formulaireChemin: ""
+  property string formulaireExtension: ""
+  property string formulaireErreur: ""
+  property var dossiers: []
+  property var dossiersTrouves: []
+  property int dossierIndex: 0
+  // Opération en cours, puis celles qu'on peut annuler, la plus récente à la fin :
+  // { genre, actuel, origine }, en chemins absolus.
+  property var operationEnCours: null
+  property var annulations: []
+  // Après une opération, le fichier à resélectionner dans la liste relue (« ~/… »).
+  property string aSelectionner: ""
+  property string message: ""
+  property bool messageErreur: false
+
   property color background: Commons.Color.menu.background
   property color foreground: Commons.Color.menu.text
   property color border: Commons.Color.menu.border
@@ -159,7 +177,10 @@ Item {
     root.entrees = Recherche.lire(texte)
     root.parCle = Recherche.indexer(root.entrees)
     root.listeLue = true
-    if (root.opened) root.rebuildDisplay()
+    if (root.opened) {
+      root.rebuildDisplay()
+      root.reselectionner(0)
+    }
     // L'index du contenu se met à jour derrière, sans retenir le panneau ; il peut finir
     // après sa fermeture.
     Quickshell.execDetached(["bash", root.scriptIndex, "--update"])
@@ -238,9 +259,144 @@ Item {
     }
     root.lignes = resultat.lignes
     root.total += resultat.ajoutes
+    root.reselectionner(avant)
+  }
+
+  // Remet la sélection sur le fichier qui vient d'être touché, à partir de la ligne « debut ».
+  function reselectionner(debut) {
+    if (root.aSelectionner === "") return
+    for (var i = debut; i < root.lignes.length; i++) {
+      if (Recherche.cle(root.lignes[i]) !== root.aSelectionner) continue
+      root.aSelectionner = ""
+      root.selectedIndex = i
+      resultList.positionViewAtIndex(i, ListView.Contain)
+      return
+    }
+  }
+
+  // Chemin absolu → « ~/… », comme dans la liste.
+  function abreger(chemin) {
+    return chemin.indexOf(root.maison + "/") === 0 ? "~" + chemin.slice(root.maison.length) : chemin
+  }
+
+  function nomDe(chemin) {
+    return chemin.slice(chemin.lastIndexOf("/") + 1)
+  }
+
+  function annoncer(texte, erreur) {
+    root.message = texte
+    root.messageErreur = erreur === true
+    finMessage.restart()
+  }
+
+  // Le formulaire de renommage ou de déplacement, à la place du menu d'actions.
+  function ouvrirFormulaire(genre) {
+    if (!root.cheminSelection || root.occupe) return
+    root.menuOuvert = false
+    root.formulaireChemin = root.cheminSelection
+    root.formulaireErreur = ""
+    if (genre === "nommer") {
+      var nom = Recherche.decouperNom(root.selection.nom)
+      root.formulaireExtension = nom.extension
+      champFormulaire.text = nom.base
+    } else {
+      root.formulaireExtension = ""
+      champFormulaire.text = ""
+      lectureDossiers.running = true
+    }
+    root.formulaire = genre
+    root.proposerDossiers()
+    champFormulaire.selectAll()
+    champFormulaire.forceActiveFocus()
+  }
+
+  function fermerFormulaire() {
+    if (root.formulaire === "") return
+    root.formulaire = ""
+    keyCatcher.forceActiveFocus()
+  }
+
+  function proposerDossiers() {
+    root.dossierIndex = 0
+    if (root.formulaire !== "deplacer") return
+    var chemin = root.abreger(root.formulaireChemin)
+    root.dossiersTrouves = Recherche.filtrerDossiers(root.dossiers, champFormulaire.text, 7, root.entrees,
+      chemin.slice(0, chemin.lastIndexOf("/")))
+  }
+
+  function validerFormulaire() {
+    var chemin = root.formulaireChemin
+    if (root.formulaire === "nommer") {
+      var nom = Recherche.nomCompose(champFormulaire.text, root.formulaireExtension)
+      if (nom === root.nomDe(chemin)) root.fermerFormulaire()
+      else if (nom === "") root.formulaireErreur = strings.t("erreur.nom")
+      else root.operer("nommer", ["--rename", chemin, nom], chemin)
+    } else if (root.dossiersTrouves.length > 0) {
+      var dossier = root.dossiersTrouves[root.dossierIndex]
+      root.operer("deplacer", ["--move", chemin, root.maison + dossier.slice(1)], chemin)
+    }
+  }
+
+  // Une opération à la fois, et jamais sur une liste en train d'être relue : la ligne choisie
+  // pourrait ne plus être celle que l'on croit.
+  readonly property bool occupe: operation.running || lecture.running
+
+  function operer(genre, arguments_, origine) {
+    if (root.occupe) return
+    root.operationEnCours = { genre: genre, origine: origine }
+    operation.command = ["bash", root.script].concat(arguments_)
+    operation.running = true
+  }
+
+  function jeterSelection() {
+    if (root.cheminSelection) root.operer("corbeille", ["--trash", root.cheminSelection], root.cheminSelection)
+  }
+
+  function annuler() {
+    if (root.occupe) return
+    if (root.annulations.length === 0) {
+      root.annoncer(strings.t("erreur.rien"), true)
+      return
+    }
+    var a = root.annulations[root.annulations.length - 1]
+    root.operer("annuler", [a.genre === "corbeille" ? "--untrash" : "--putback", a.actuel, a.origine], a.origine)
+  }
+
+  function operationRecue(texte) {
+    var o = root.operationEnCours
+    root.operationEnCours = null
+    if (!o) return
+    var resultat = Recherche.resultatOperation(texte)
+    if (!resultat.ok) {
+      // Une annulation devenue impossible cède la place à la précédente ; un nom repris entre
+      // temps, lui, peut se libérer.
+      if (o.genre === "annuler" && resultat.code === "absent") root.annulations = root.annulations.slice(0, -1)
+      var erreur = strings.t("erreur." + resultat.code)
+      if (root.formulaire !== "") root.formulaireErreur = erreur
+      else root.annoncer(erreur, true)
+      return
+    }
+    if (o.genre === "annuler") root.annulations = root.annulations.slice(0, -1)
+    else if (resultat.chemin !== "")
+      root.annulations = root.annulations.concat([{ genre: o.genre, actuel: resultat.chemin, origine: o.origine }]).slice(-20)
+
+    var nom = root.nomDe(o.genre === "nommer" ? resultat.chemin : o.origine)
+    if (o.genre === "deplacer") {
+      var arrivee = root.abreger(resultat.chemin)
+      nom = arrivee.slice(0, arrivee.lastIndexOf("/"))
+    }
+    root.annoncer(strings.t("fait." + o.genre).arg(nom), false)
+    root.fermerFormulaire()
+    root.lecturePour = ""
+    root.aSelectionner = o.genre === "corbeille" ? "" : root.abreger(resultat.chemin)
+    if (root.opened) {
+      lecture.running = true
+      lectureUsage.running = true
+    }
   }
 
   function setFilter(nextFilter) {
+    root.aSelectionner = ""
     root.filterText = nextFilter
     root.selectedIndex = 0
     root.rebuildDisplay()
@@ -248,6 +404,7 @@ Item {
 
   function select(delta) {
     if (displayModel.count === 0) return
+    root.aSelectionner = ""
     var next = selectedIndex + delta
     if (Math.abs(delta) === 1) next = (next + displayModel.count) % displayModel.count
     else next = Math.max(0, Math.min(displayModel.count - 1, next))
@@ -284,7 +441,16 @@ Item {
   function executerAction(id, confirme) {
     var chemin = root.cheminSelection
     if (!chemin || !id) return
-    if (id !== "copier" && !confirme && Recherche.aConfirmer(root.selection.dossier, root.dossierTelechargements)) {
+    if (id === "nommer" || id === "deplacer") {
+      root.ouvrirFormulaire(id)
+      return
+    }
+    if (id === "corbeille") {
+      root.menuOuvert = false
+      root.jeterSelection()
+      return
+    }
+    if (Recherche.actionIA(id) && !confirme && Recherche.aConfirmer(root.selection.dossier, root.dossierTelechargements)) {
       root.confirmationPour = id
       root.menuOuvert = true
       return
@@ -303,6 +469,8 @@ Item {
   }
   // Le panneau reste chargé une fois fermé : la lecture ne doit pas continuer derrière.
   onOpenedChanged: if (!opened) {
+    root.fermerFormulaire()
+    root.message = ""
     delaiContenu.stop()
     root.menuOuvert = false
     root.confirmationPour = ""
@@ -521,6 +689,32 @@ Item {
     onRunningChanged: if (!running && root.infosEnAttente && root.genreSelection === "audio") root.lancerInfos()
   }
 
+  Process {
+    id: operation
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.operationRecue(text)
+    }
+  }
+
+  Process {
+    id: lectureDossiers
+    command: ["bash", root.script, "--dirs"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        root.dossiers = Recherche.lireDossiers(text)
+        root.proposerDossiers()
+      }
+    }
+  }
+
+  Timer {
+    id: finMessage
+    interval: 8000
+    onTriggered: root.message = ""
+  }
+
   Timer {
     id: delaiApercu
     interval: 70
@@ -666,6 +860,27 @@ Item {
           }
           if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
             root.executerAction("copier")
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_F2) {
+            root.ouvrirFormulaire("nommer")
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_D && event.modifiers === Qt.ControlModifier) {
+            root.ouvrirFormulaire("deplacer")
+            event.accepted = true
+            return
+          }
+          // Touche gardée enfoncée : un seul fichier part à la corbeille, une seule annulation.
+          if (event.key === Qt.Key_Delete && !(event.modifiers & ~Qt.KeypadModifier)) {
+            if (!event.isAutoRepeat) root.jeterSelection()
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_Z && event.modifiers === Qt.ControlModifier) {
+            if (!event.isAutoRepeat) root.annuler()
             event.accepted = true
             return
           }
@@ -936,9 +1151,12 @@ Item {
                     var connu = root.pointeurX >= 0
                     root.pointeurX = p.x
                     root.pointeurY = p.y
-                    if (connu && !immobile) root.selectedIndex = row.index
+                    if (connu && !immobile && root.formulaire === "") root.selectedIndex = row.index
                   }
-                  onClicked: root.activateIndex(row.index)
+                  onClicked: {
+                    if (root.formulaire !== "") root.fermerFormulaire()
+                    else root.activateIndex(row.index)
+                  }
                 }
               }
             }
@@ -1157,8 +1375,9 @@ Item {
             MouseArea {
               anchors.fill: parent
               z: 9
-              visible: root.menuOuvert
+              visible: root.menuOuvert || root.formulaire !== ""
               onClicked: {
+                root.fermerFormulaire()
                 root.confirmationPour = ""
                 root.menuOuvert = false
               }
@@ -1247,13 +1466,13 @@ Item {
                       font.pixelSize: Style.font.title
                       elide: Text.ElideRight
                     }
-                    // La copie du chemin a son propre raccourci : le menu le rappelle.
+                    // Les actions sur le fichier ont leur propre raccourci : le menu le rappelle.
                     Texte {
                       anchors.right: parent.right
                       anchors.rightMargin: Style.spacing.md
                       anchors.verticalCenter: parent.verticalCenter
-                      visible: ligneAction.modelData === "copier"
-                      text: "Ctrl C"
+                      visible: text !== ""
+                      text: ({ copier: "Ctrl C", nommer: "F2", deplacer: "Ctrl D", corbeille: strings.t("key.delete") })[ligneAction.modelData] || ""
                       color: ligneAction.active ? root.selectedText : root.foreground
                       opacity: 0.5
                       font.pixelSize: Style.font.bodySmall
@@ -1266,6 +1485,144 @@ Item {
                       cursorShape: Qt.PointingHandCursor
                       onPositionChanged: root.menuIndex = ligneAction.index
                       onClicked: root.executerAction(ligneAction.modelData)
+                    }
+                  }
+                }
+              }
+            }
+
+            // Formulaire : le nouveau nom, ou le dossier d'arrivée, au bas du volet.
+            Rectangle {
+              id: carteFormulaire
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              z: 10
+              visible: root.formulaire !== ""
+              // Au moins la hauteur de la fiche, pour la couvrir sans en couper le texte.
+              height: Math.max(fiche.height, formulaireColonne.implicitHeight + 2 * Style.spacing.xl)
+              radius: root.cornerRadius
+              color: root.background
+              border.width: 1
+              border.color: root.selectedBorder
+
+              MouseArea { anchors.fill: parent; onClicked: champFormulaire.forceActiveFocus() }
+
+              Column {
+                id: formulaireColonne
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: Style.spacing.xl
+                spacing: Style.space(4)
+
+                Intertitre {
+                  width: parent.width
+                  bottomPadding: Style.spacing.sm
+                  text: root.formulaire !== "" ? strings.t("form." + root.formulaire) : ""
+                }
+
+                Rectangle {
+                  width: parent.width
+                  height: root.headerHeight
+                  radius: root.cornerRadius
+                  color: root.voile
+                  border.width: 1
+                  border.color: root.formulaireErreur !== "" ? Commons.Color.urgent : root.selectedBorder
+
+                  TextInput {
+                    id: champFormulaire
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.spacing.xl
+                    anchors.right: suffixe.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    clip: true
+                    color: root.foreground
+                    selectionColor: Util.alpha(root.accent, 0.35)
+                    selectedTextColor: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.title
+                    onTextEdited: {
+                      root.formulaireErreur = ""
+                      root.proposerDossiers()
+                    }
+                    Keys.onPressed: function(event) {
+                      var n = root.dossiersTrouves.length
+                      if (event.key === Qt.Key_Escape) root.fermerFormulaire()
+                      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        if (!event.isAutoRepeat) root.validerFormulaire()
+                      }
+                      else if (event.key === Qt.Key_Up && n > 0) root.dossierIndex = (root.dossierIndex - 1 + n) % n
+                      else if (event.key === Qt.Key_Down && n > 0) root.dossierIndex = (root.dossierIndex + 1) % n
+                      else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
+                      event.accepted = true
+                    }
+                  }
+                  Texte {
+                    anchors.fill: champFormulaire
+                    visible: root.formulaire === "deplacer" && champFormulaire.text === ""
+                    text: strings.t("form.dossier")
+                    opacity: 0.45
+                    font.pixelSize: Style.font.title
+                    elide: Text.ElideRight
+                  }
+                  // L'extension est gardée telle quelle : elle ne se modifie pas.
+                  Texte {
+                    id: suffixe
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.spacing.xl
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.formulaireExtension
+                    opacity: 0.55
+                    font.pixelSize: Style.font.title
+                    elide: Text.ElideNone
+                  }
+                }
+
+                Texte {
+                  width: parent.width
+                  topPadding: Style.spacing.sm
+                  visible: text !== ""
+                  text: root.formulaireErreur !== "" ? root.formulaireErreur
+                    : root.formulaire === "deplacer" && root.dossiersTrouves.length === 0 && !lectureDossiers.running
+                      ? strings.t("form.aucun") : ""
+                  color: root.formulaireErreur !== "" ? Commons.Color.urgent : root.foreground
+                  elide: Text.ElideNone
+                  wrapMode: Text.WordWrap
+                }
+
+                Repeater {
+                  model: root.formulaire === "deplacer" ? root.dossiersTrouves : []
+
+                  delegate: Rectangle {
+                    id: ligneDossier
+                    required property int index
+                    required property string modelData
+                    readonly property bool active: index === root.dossierIndex
+
+                    width: parent.width
+                    height: Style.font.body + Style.spacing.controlPaddingY * 2 + Style.space(2)
+                    radius: root.cornerRadius
+                    color: active ? root.selectedBackground : "transparent"
+                    border.width: active ? 1 : 0
+                    border.color: root.selectedBorder
+
+                    Texte {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.spacing.md
+                      anchors.rightMargin: Style.spacing.md
+                      verticalAlignment: Text.AlignVCenter
+                      text: ligneDossier.modelData
+                    }
+                    MouseArea {
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onPositionChanged: root.dossierIndex = ligneDossier.index
+                      onClicked: {
+                        root.dossierIndex = ligneDossier.index
+                        root.validerFormulaire()
+                      }
                     }
                   }
                 }
@@ -1291,7 +1648,19 @@ Item {
             spacing: Style.spacing.huge
             readonly property bool enConfirmation: root.confirmationPour !== ""
             readonly property bool enMenu: root.menuOuvert && !enConfirmation
-            readonly property bool enListe: !root.menuOuvert && !enConfirmation && root.selection !== null
+            readonly property bool enFormulaire: root.formulaire !== ""
+            readonly property bool enMessage: root.message !== "" && !root.menuOuvert && !enConfirmation && !enFormulaire
+            readonly property bool enListe: !root.menuOuvert && !enConfirmation && !enFormulaire && !enMessage && root.selection !== null
+
+            // Ce qui vient d'être fait, et comment revenir en arrière.
+            Texte {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: parent.enMessage
+              width: Math.min(implicitWidth, pied.width * 0.7)
+              text: root.message
+              color: root.messageErreur ? Commons.Color.urgent : root.accent
+            }
+            Touche { visible: parent.enMessage && !root.messageErreur && root.annulations.length > 0; touches: "Ctrl Z"; effet: strings.t("key.undo") }
 
             Touche { visible: parent.enListe; touches: strings.t("key.enter"); effet: strings.t("key.open") }
             Touche { visible: parent.enListe; touches: "Ctrl " + strings.t("key.enter"); effet: strings.t("key.reveal") }
@@ -1301,8 +1670,16 @@ Item {
               touches: "Tab"
               effet: root.lecturePour !== "" ? strings.t("key.stop") : strings.t("key.play")
             }
-            Touche { visible: parent.enListe; touches: "Ctrl C"; effet: strings.t("key.copy") }
+            Touche { visible: parent.enListe; touches: "F2"; effet: strings.t("key.rename") }
+            Touche { visible: parent.enListe; touches: "Ctrl D"; effet: strings.t("key.move") }
+            Touche { visible: parent.enListe; touches: strings.t("key.delete"); effet: strings.t("key.trash") }
 
+            Touche { visible: parent.enFormulaire && root.formulaire === "deplacer"; touches: "↑ ↓"; effet: strings.t("key.choose") }
+            Touche {
+              visible: parent.enFormulaire
+              touches: strings.t("key.enter")
+              effet: strings.t(root.formulaire === "deplacer" ? "key.move" : "key.rename")
+            }
             Touche { visible: parent.enMenu; touches: "↑ ↓"; effet: strings.t("key.choose") }
             Touche { visible: parent.enMenu; touches: strings.t("key.enter"); effet: strings.t("key.run") }
             Touche { visible: parent.enConfirmation; touches: strings.t("key.enter"); effet: strings.t("key.continue") }
@@ -1313,7 +1690,7 @@ Item {
             anchors.rightMargin: Style.spacing.md
             anchors.bottom: parent.bottom
             touches: "Esc"
-            effet: root.menuOuvert || root.confirmationPour !== "" ? strings.t("key.back")
+            effet: root.menuOuvert || root.confirmationPour !== "" || root.formulaire !== "" ? strings.t("key.back")
                  : root.filterText ? strings.t("key.clear") : strings.t("key.close")
           }
         }

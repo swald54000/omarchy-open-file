@@ -263,6 +263,52 @@ fi
 verifier "tags : fichier qui n'est pas un son → pas de durée" test -z "$("$script" --tags "$maison/Documents/faux.docx" | grep '^duration=[0-9]')"
 verifier "tags : fichier absent → rien, sans erreur" test -z "$("$script" --tags "$maison/absent.opus")"
 
+# --- renommer, déplacer, mettre à la corbeille, annuler ---
+export XDG_DATA_HOME="$maison/.donnees"
+r="$maison/Rangement"; mkdir -p "$r/cible" "$r/vide"
+usage="$XDG_STATE_HOME/swald.files/usage"
+printf 'un' >"$r/a b.txt"; printf 'deux' >"$r/pris.txt"; printf 'trois' >"$r/cible/a b.txt"
+mkdir -p "$(dirname "$usage")"; printf '100\t%s\n200\t%s\n' "$r/a b.txt" "$r/pris.txt" >"$usage"
+
+sortie=$("$script" --dirs)
+verifier "dirs : le dossier personnel et un dossier vide" test "$(grep -cxE '~|~/Rangement/vide' <<<"$sortie")" -eq 2
+verifier "dirs : ni cachés, ni exclus" test -z "$(grep -E 'node_modules|Jeux|noyau|/\.' <<<"$sortie")"
+
+verifier "rename : nom déjà pris → erreur existe" test "$("$script" --rename "$r/a b.txt" pris.txt)" = $'erreur\nexiste'
+verifier "rename : rien n'est écrasé" test "$(cat "$r/a b.txt" "$r/pris.txt")" = "undeux"
+for mauvais in "" ".cache" "a/b" "../x" $'a\nb' $'a\tb'; do
+  verifier "rename : nom refusé « ${mauvais@Q} »" test "$("$script" --rename "$r/a b.txt" "$mauvais")" = $'erreur\nnom'
+done
+verifier "rename : fichier absent" test "$("$script" --rename "$r/rien" x)" = $'erreur\nabsent'
+"$script" --rename "$r/rien" x >/dev/null
+verifier "rename : échec → code 1" test $? -eq 1
+nouveau="-é \\ & \$x%41 'q'.txt"
+verifier "rename : nom à caractères spéciaux" test "$("$script" --rename "$r/a b.txt" "$nouveau")" = $'ok\n'"$r/$nouveau"
+verifier "rename : l'usage suit" test "$(cat "$usage")" = "$(printf '100\t%s\n200\t%s' "$r/$nouveau" "$r/pris.txt")"
+
+verifier "trash : à la corbeille, chemin rendu" test "$("$script" --trash "$r/$nouveau")" = $'ok\n'"$XDG_DATA_HOME/Trash/files/$nouveau"
+verifier "trash : le fichier a quitté son dossier" test ! -e "$r/$nouveau"
+verifier "trash : fichier absent" test "$("$script" --trash "$r/$nouveau")" = $'erreur\nabsent'
+printf 'nouveau venu' >"$r/$nouveau"
+verifier "untrash : place reprise → erreur existe" test "$("$script" --untrash "$XDG_DATA_HOME/Trash/files/$nouveau" "$r/$nouveau")" = $'erreur\nexiste'
+verifier "untrash : le nouveau venu est intact" test "$(cat "$r/$nouveau")" = "nouveau venu"
+second=$("$script" --trash "$r/$nouveau" | tail -n 1)
+verifier "trash : même nom deux fois → deux fichiers distincts" test "$(cat "$second")" = "nouveau venu"
+"$script" --untrash "$XDG_DATA_HOME/Trash/files/$nouveau" "$r/$nouveau" >/dev/null
+verifier "untrash : le bon fichier revient, intact" test "$(cat "$r/$nouveau")" = "un"
+verifier "untrash : sa fiche est retirée, pas l'autre" test "$(ls -A "$XDG_DATA_HOME/Trash/info" | wc -l)" -eq 1
+
+"$script" --putback "$r/$nouveau" "$r/a b.txt" >/dev/null
+verifier "putback : l'ancien nom revient" test "$(cat "$r/a b.txt")" = "un"
+verifier "move : nom pris dans la cible → erreur existe" test "$("$script" --move "$r/a b.txt" "$r/cible")" = $'erreur\nexiste'
+verifier "move : rien n'est écrasé" test "$(cat "$r/a b.txt" "$r/cible/a b.txt")" = "untrois"
+verifier "move : dossier absent" test "$("$script" --move "$r/a b.txt" "$r/inconnu")" = $'erreur\ndossier'
+verifier "move : déplacé" test "$("$script" --move "$r/a b.txt" "$r/vide")" = $'ok\n'"$r/vide/a b.txt"
+chmod 555 "$r/vide"
+verifier "move : dossier protégé → erreur echec" test "$("$script" --move "$r/pris.txt" "$r/vide")" = $'erreur\nechec'
+verifier "trash : dossier protégé → erreur, fichier gardé" test "$("$script" --trash "$r/vide/a b.txt") $(cat "$r/vide/a b.txt")" = $'erreur\nechec un'
+chmod 755 "$r/vide"
+
 if ((echecs)); then
   echo "$echecs échec(s)"
   exit 1

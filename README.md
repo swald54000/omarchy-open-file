@@ -45,15 +45,27 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
 | Enter, or a click | open the file |
 | Ctrl+Enter or Shift+Enter | open the file's folder in Files instead |
 | Tab | play or stop the selected video or audio file |
-| Alt+Enter | actions on the file: copy its path, or hand it to the AI |
+| F2 | rename the file (its extension is kept) |
+| Ctrl+D | move the file: a few letters of the folder, then Enter |
+| Del | move the file to the trash |
+| Ctrl+Z | undo the last of these three actions, then the ones before |
+| Alt+Enter | every action on the file, AI included |
 | Ctrl+C | copy the file's absolute path |
 | Backspace, Ctrl+Backspace, Ctrl+U | edit the search |
 | Escape | clear the search, then close |
 
+## Rename, move, trash
+
+These actions never overwrite an existing file: if the name is taken, the action is refused
+and the file stays put. Nothing is erased for good: Del goes through the system trash
+(`gio trash`). Ctrl+Z goes back up to 20 actions, as long as the shell has not restarted;
+after that, a trashed file can be recovered from the trash. Moving offers the existing
+folders, except the ignored ones (see Settings).
+
 ## Actions and AI
 
-Alt+Enter opens a menu of actions on the selected file. The first one copies its absolute
-path. The others hand the file to Omarchy's default AI agent (`omarchy default agent`) with
+Alt+Enter opens a menu of actions on the selected file. The first four
+act on the file: copy its path, rename, move, trash. The others hand the file to Omarchy's default AI agent (`omarchy default agent`) with
 a ready-made instruction suited to the file: summarize, explain, translate or rename a
 document, describe an image or extract its text, or simply ask a question. The agent opens
 in a terminal, where the conversation can go on.
@@ -68,11 +80,13 @@ still try to steer it: keep an eye on what it does. Two safeguards narrow that r
   never in the file's folder, which may hold another agent's configuration (`CLAUDE.md`,
   `AGENTS.md`, `.claude/settings.json` and its automatic commands…);
 - an AI action on a file from your downloads folder (as `xdg-user-dir DOWNLOAD` names it,
-  subfolders included) asks for confirmation first. Copying a path never does.
+  subfolders included) asks for confirmation first. Copying a path, renaming,
+  moving or trashing never does.
 
 ## Requirements
 
 - Omarchy with the Quickshell-based shell (Quattro).
+- `coreutils` 9.5 or later to rename and move, `glib2` (`gio`) for the trash.
 - `wl-clipboard` (`wl-copy`) to copy a path, and a default AI agent for the AI actions.
 - For previews, all optional — a missing tool only means a missing thumbnail:
   - `libvips` (`vipsthumbnail`) or `imagemagick` for images, plus `libheif` for HEIC/AVIF

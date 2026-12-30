@@ -50,15 +50,27 @@ ouvre à la place son dossier dans Files.
 | Entrée, ou un clic | ouvrir le fichier |
 | Ctrl+Entrée ou Maj+Entrée | ouvrir plutôt le dossier du fichier dans Files |
 | Tab | lire ou arrêter la vidéo ou le morceau sélectionné |
-| Alt+Entrée | actions sur le fichier : copier son chemin, ou le confier à l'IA |
+| F2 | renommer le fichier (l'extension est gardée) |
+| Ctrl+D | déplacer le fichier : quelques lettres du dossier, puis Entrée |
+| Suppr | mettre le fichier à la corbeille |
+| Ctrl+Z | annuler la dernière de ces trois actions, puis les précédentes |
+| Alt+Entrée | toutes les actions sur le fichier, IA comprise |
 | Ctrl+C | copier le chemin absolu du fichier |
 | Retour arrière, Ctrl+Retour arrière, Ctrl+U | corriger la recherche |
 | Échap | effacer la recherche, puis fermer |
 
+## Renommer, déplacer, jeter
+
+Ces actions n'écrasent jamais un fichier existant : si le nom est déjà pris, l'action est
+refusée et le fichier ne bouge pas. Rien n'est effacé définitivement : Suppr passe par la
+corbeille du système (`gio trash`). Ctrl+Z remonte jusqu'aux 20 dernières actions, tant que le
+shell n'a pas redémarré ; ensuite, un fichier jeté se récupère dans la corbeille.
+Le déplacement propose les dossiers existants, sauf les dossiers ignorés (voir Réglages).
+
 ## Actions et IA
 
-Alt+Entrée ouvre un menu d'actions sur le fichier sélectionné. La première copie son chemin
-absolu. Les autres confient le fichier à l'agent IA par défaut d'Omarchy
+Alt+Entrée ouvre un menu d'actions sur le fichier sélectionné. Les quatre premières
+portent sur le fichier : copier son chemin, le renommer, le déplacer, le jeter. Les autres confient le fichier à l'agent IA par défaut d'Omarchy
 (`omarchy default agent`) avec une consigne toute prête, adaptée au fichier : résumer,
 expliquer, traduire ou renommer un document, décrire une image ou en extraire le texte, ou
 simplement poser une question. L'agent s'ouvre dans un terminal, où la conversation peut
@@ -76,11 +88,12 @@ qu'il fait. Deux garde-fous réduisent ce risque :
   (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json` et ses commandes automatiques…) ;
 - une action IA sur un fichier de votre dossier de téléchargements (celui que donne
   `xdg-user-dir DOWNLOAD`, sous-dossiers compris) demande d'abord une confirmation. Copier
-  un chemin n'en demande jamais.
+  un chemin, renommer, déplacer ou jeter n'en demande jamais.
 
 ## Prérequis
 
 - Omarchy avec le shell fondé sur Quickshell (Quattro).
+- `coreutils` 9.5 ou plus récent pour renommer et déplacer, `glib2` (`gio`) pour la corbeille.
 - `wl-clipboard` (`wl-copy`) pour copier un chemin, et un agent IA par défaut pour les
   actions IA.
 - Pour les aperçus, tout est facultatif — un outil absent, c'est seulement une miniature

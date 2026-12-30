@@ -281,12 +281,81 @@ function dureeLisible(millisecondes) {
   return h > 0 ? h + ":" + deux(m) + ":" + deux(reste) : m + ":" + deux(reste)
 }
 
+// Actions du menu qui portent sur le fichier lui-même, et la touche directe de chacune.
+var ACTIONS_FICHIER = ["copier", "nommer", "deplacer", "corbeille"]
+
 // Actions du menu (Alt+Entrée) pour un genre, dans l'ordre d'affichage. Chaque identifiant
-// a son libellé (action.<id>) et, sauf « copier », sa consigne pour l'IA (prompt.<id>).
+// a son libellé (action.<id>) et, pour celles de l'IA, sa consigne (prompt.<id>).
 function actions(nomGenre) {
-  if (nomGenre === "image") return ["copier", "decrire", "texte", "renommer", "question"]
-  if (nomGenre === "video" || nomGenre === "audio") return ["copier", "renommer", "question"]
-  return ["copier", "resumer", "expliquer", "traduire", "renommer", "question"]
+  if (nomGenre === "image") return ACTIONS_FICHIER.concat(["decrire", "texte", "renommer", "question"])
+  if (nomGenre === "video" || nomGenre === "audio") return ACTIONS_FICHIER.concat(["renommer", "question"])
+  return ACTIONS_FICHIER.concat(["resumer", "expliquer", "traduire", "renommer", "question"])
+}
+
+function actionIA(id) {
+  return ACTIONS_FICHIER.indexOf(id) < 0
+}
+
+// Un nom séparé de son extension, que le renommage garde : « a.tar.gz » → « a » et « .tar.gz ».
+function decouperNom(nom) {
+  var m = /^(.+?)((?:\.tar)?\.[^.\s]+)$/i.exec(String(nom))
+  return m ? { base: m[1], extension: m[2] } : { base: String(nom), extension: "" }
+}
+
+// Nom composé dans le champ de renommage, ou « » s'il ne convient pas : vide, caché, avec une
+// barre oblique ou un caractère de contrôle, ou de plus de 255 octets.
+function nomCompose(base, extension) {
+  var debut = String(base).trim()
+  var nom = debut + extension
+  if (!debut || nom.charAt(0) === "." || /[\/\x00-\x1f\x7f]/.test(nom)) return ""
+  var octets = 0
+  for (var i = 0; i < nom.length; i++) {
+    var c = nom.charCodeAt(i)
+    octets += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xe000 ? 2 : 3
+  }
+  return octets <= 255 ? nom : ""
+}
+
+// Dossiers lus par « open-file.sh --dirs », un par ligne.
+function lireDossiers(texte) {
+  return String(texte || "").split("\n").filter(function(d) { return d }).map(function(d) {
+    return { dossier: d, cle: normaliser(d), cleNom: normaliser(d.slice(d.lastIndexOf("/") + 1)) }
+  })
+}
+
+// Dossiers proposés pour ranger un fichier : chaque mot doit figurer dans le chemin. D'abord
+// ceux dont le nom commence par un des mots, puis ceux dont le nom en contient un, puis les
+// autres ; à rang égal, ceux des fichiers les plus récents, puis les moins profonds. Le
+// dossier actuel du fichier n'est pas proposé.
+function filtrerDossiers(dossiers, recherche, limite, entrees, actuel) {
+  var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
+  var recents = {}, n = 0, i
+  for (i = 0; i < entrees.length && n < 20; i++)
+    if (recents[entrees[i].dossier] === undefined) recents[entrees[i].dossier] = n++
+  var gardes = []
+  for (i = 0; i < dossiers.length; i++) {
+    var d = dossiers[i], rang = mots.length ? 2 : 0, garde = d.dossier !== actuel
+    for (var k = 0; k < mots.length && garde; k++) {
+      garde = d.cle.indexOf(mots[k]) >= 0
+      var place = d.cleNom.indexOf(mots[k])
+      if (place >= 0) rang = Math.min(rang, place === 0 ? 0 : 1)
+    }
+    if (!garde) continue
+    var recent = recents[d.dossier]
+    gardes.push({ dossier: d.dossier, rang: rang, recent: recent === undefined ? 99 : recent,
+                  profondeur: d.dossier.split("/").length, i: i })
+  }
+  gardes.sort(function(a, b) { return a.rang - b.rang || a.recent - b.recent || a.profondeur - b.profondeur || a.i - b.i })
+  return gardes.slice(0, limite).map(function(g) { return g.dossier })
+}
+
+// Réponse d'une opération sur un fichier : « ok » et le nouveau chemin, ou « erreur » et son
+// code. Toute autre réponse est un échec.
+function resultatOperation(texte) {
+  var lignes = String(texte || "").split("\n")
+  if (lignes[0] === "ok") return { ok: true, chemin: lignes[1] || "", code: "" }
+  var connus = ["absent", "nom", "dossier", "existe"]
+  return { ok: false, chemin: "", code: connus.indexOf(lignes[1]) >= 0 ? lignes[1] : "echec" }
 }
 
 // Dossier de téléchargements noté « ~/… », d'après la réponse de xdg-user-dir. Une réponse

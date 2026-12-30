@@ -112,10 +112,10 @@ test('dureeLisible', () => {
   assert.equal(R.dureeLisible(-1), '0:00')
 })
 
-const ACTIONS_DOCUMENT = ['copier', 'resumer', 'expliquer', 'traduire', 'renommer', 'question']
+const ACTIONS_DOCUMENT = ['copier', 'nommer', 'deplacer', 'corbeille', 'resumer', 'expliquer', 'traduire', 'renommer', 'question']
 
 test('actions : image', () => {
-  assert.deepEqual(Array.from(R.actions('image')), ['copier', 'decrire', 'texte', 'renommer', 'question'])
+  assert.deepEqual(Array.from(R.actions('image')), ['copier', 'nommer', 'deplacer', 'corbeille', 'decrire', 'texte', 'renommer', 'question'])
 })
 
 test('actions : pdf et autre', () => {
@@ -124,8 +124,8 @@ test('actions : pdf et autre', () => {
 })
 
 test('actions : vidéo et audio', () => {
-  assert.deepEqual(Array.from(R.actions('video')), ['copier', 'renommer', 'question'])
-  assert.deepEqual(Array.from(R.actions('audio')), ['copier', 'renommer', 'question'])
+  assert.deepEqual(Array.from(R.actions('video')), ['copier', 'nommer', 'deplacer', 'corbeille', 'renommer', 'question'])
+  assert.deepEqual(Array.from(R.actions('audio')), ['copier', 'nommer', 'deplacer', 'corbeille', 'renommer', 'question'])
 })
 
 test('actions : genre inconnu', () => {
@@ -407,4 +407,40 @@ test('etiquettes : durée et étiquettes, quelle que soit la casse des clés', (
   assert.equal(infos.album, '')
   assert.equal(R.etiquettes('duration=N/A\n').duree, 0)
   assert.equal(R.etiquettes('TAG:title=' + 'x'.repeat(500)).titre.length, 200)
+})
+
+test('actionIA : les actions sur le fichier ne passent pas par l\'IA', () => {
+  assert.deepEqual(Array.from(R.actions('pdf')).filter((a) => !R.actionIA(a)), ['copier', 'nommer', 'deplacer', 'corbeille'])
+})
+
+test('decouperNom : extension gardée', () => {
+  const d = (n) => { const x = R.decouperNom(n); return [x.base, x.extension] }
+  assert.deepEqual(d('rapport.v2.pdf'), ['rapport.v2', '.pdf'])
+  assert.deepEqual(d('a.tar.gz'), ['a', '.tar.gz'])
+  assert.deepEqual(d('LISEZMOI'), ['LISEZMOI', ''])
+  assert.deepEqual(d('Mr. Smith'), ['Mr. Smith', ''])
+})
+
+test('nomCompose : noms acceptés et refusés', () => {
+  assert.equal(R.nomCompose(' été ', '.pdf'), 'été.pdf')
+  for (const mauvais of ['', '  ', '.cache', 'a/b', 'a\nb']) assert.equal(R.nomCompose(mauvais, '.pdf'), '')
+  assert.equal(R.nomCompose('é'.repeat(125), '.pdf').length, 129)
+  assert.equal(R.nomCompose('é'.repeat(126), '.pdf'), '')
+})
+
+test('filtrerDossiers : rang, récents, dossier actuel écarté', () => {
+  const ds = R.lireDossiers('~\n~/Documents\n~/Documents/Clients\n~/Documents/Clients/Été\n~/Vieux/mes clients\n')
+  const es = R.lire('5\t1\ta\t~/Vieux/mes clients\n4\t1\tb\t~/Documents\n')
+  const f = (q, actuel) => Array.from(R.filtrerDossiers(ds, q, 9, es, actuel))
+  assert.deepEqual(f('clients', '~'), ['~/Documents/Clients', '~/Vieux/mes clients', '~/Documents/Clients/Été'])
+  assert.deepEqual(f('ete clients', ''), ['~/Documents/Clients/Été'])
+  assert.deepEqual(f('', '~/Documents'), ['~/Vieux/mes clients', '~', '~/Documents/Clients', '~/Documents/Clients/Été'])
+  assert.deepEqual(f('zzz', ''), [])
+})
+
+test('resultatOperation : réussite, erreurs, réponse vide', () => {
+  assert.equal(R.resultatOperation('ok\n/h/a b\n').chemin, '/h/a b')
+  assert.equal(R.resultatOperation('erreur\nexiste\n').code, 'existe')
+  assert.equal(R.resultatOperation('').code, 'echec')
+  assert.equal(R.resultatOperation('').ok, false)
 })
