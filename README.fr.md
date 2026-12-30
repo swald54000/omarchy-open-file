@@ -130,6 +130,15 @@ o.window("org.gnome.Papers", { tag = "-floating-window" })
 o.window("omaview", { tile = true })
 ```
 
+### Flou derrière le panneau
+
+Le panneau est légèrement transparent. Pour que Hyprland floute le bureau derrière lui,
+ajoutez à `~/.config/hypr/looknfeel.lua` (le flou doit être actif dans Hyprland) :
+
+```lua
+hl.layer_rule({ match = { namespace = "^open-file$" }, blur = true, ignore_alpha = 0.6 })
+```
+
 ## Réglages
 
 Les dossiers cachés et ceux nommés `node_modules`, `target`, `__pycache__`, `build`,

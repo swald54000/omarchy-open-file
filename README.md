@@ -120,6 +120,15 @@ o.window("org.gnome.Papers", { tag = "-floating-window" })
 o.window("omaview", { tile = true })
 ```
 
+### Blur behind the panel
+
+The panel is slightly see-through. To have Hyprland blur the desktop behind it, add to
+`~/.config/hypr/looknfeel.lua` (blur must be enabled in Hyprland):
+
+```lua
+hl.layer_rule({ match = { namespace = "^open-file$" }, blur = true, ignore_alpha = 0.6 })
+```
+
 ## Settings
 
 Hidden folders and folders named `node_modules`, `target`, `__pycache__`, `build`, `dist`

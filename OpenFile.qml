@@ -86,9 +86,19 @@ Item {
   property color border: Commons.Color.menu.border
   property var borderSpec: Border.surfaceSpec("menu", "border", border, Math.max(1, Style.space(2)))
   property color scrim: Commons.Color.menu.scrim
-  property color selectedBackground: Commons.Color.menu.selectedBackground
-  property color selectedText: Commons.Color.menu.selectedText
-  readonly property int cornerRadius: Style.cornerRadius
+  // La ligne choisie : un verre teinté d'accent, cerné d'un trait fin. Le texte garde sa
+  // couleur, lisible sur cette teinte légère quel que soit le thème.
+  readonly property color selectedBackground: Util.alpha(accent, 0.14)
+  readonly property color selectedBorder: Util.alpha(accent, 0.45)
+  readonly property color selectedText: foreground
+  // Coins adoucis même si le bureau est à angles droits ; plus ronds si le bureau l'est plus.
+  readonly property int cornerRadius: Math.max(Style.cornerRadius, Style.space(8))
+  readonly property int cardRadius: cornerRadius + Style.space(6)
+  // Le fond laisse deviner le bureau. Hyprland le floute si une règle le demande pour
+  // « open-file » (voir README) ; il reste lisible sans flou. Le voile de l'écran passe
+  // dessous : la carte est allégée d'autant, pour une opacité de 0,84 au total.
+  readonly property color verre: Util.alpha(background,
+    Math.min(background.a, Math.max(0.4, 1 - 0.16 / Math.max(0.01, 1 - scrim.a))))
   // Traits de séparation et fonds discrets, tirés de la couleur du texte : ils suivent le
   // thème, clair ou sombre.
   readonly property color trait: Util.alpha(foreground, 0.12)
@@ -396,6 +406,15 @@ Item {
       root.apercuSource = root.adresse(chemin)
   }
 
+  // Couleur de l'icône d'un genre, prise dans la palette du thème.
+  function teinte(nomGenre) {
+    if (nomGenre === "pdf") return Commons.Color.urgent
+    if (nomGenre === "image") return Commons.Color.magenta
+    if (nomGenre === "video") return Commons.Color.warning
+    if (nomGenre === "audio") return Commons.Color.cyan
+    return root.accent
+  }
+
   function dateLisible(secondes) {
     return Qt.locale(Commons.I18n.formatLocale).toString(new Date(secondes * 1000), "d MMM yyyy, HH:mm")
   }
@@ -536,7 +555,9 @@ Item {
       width: Math.max(capuchonTexte.implicitWidth + Style.space(10), height)
       height: capuchonTexte.implicitHeight + Style.space(4)
       radius: Math.min(Style.space(4), root.cornerRadius)
-      color: root.capuchon
+      color: root.voile
+      border.width: 1
+      border.color: root.trait
       Texte {
         id: capuchonTexte
         anchors.centerIn: parent
@@ -606,9 +627,9 @@ Item {
       id: card
       width: root.cardWidth
       height: root.cardHeight
-      radius: root.cornerRadius
+      radius: root.cardRadius
       anchors.centerIn: parent
-      color: root.background
+      color: root.verre
       borderSpec: root.borderSpec
       padding: root.contentMargin
 
@@ -695,7 +716,7 @@ Item {
           radius: root.cornerRadius
           color: root.voile
           border.width: 1
-          border.color: root.trait
+          border.color: root.filterText ? root.selectedBorder : root.trait
 
           Text {
             id: loupe
@@ -832,6 +853,9 @@ Item {
                 height: root.rowHeight
                 radius: root.cornerRadius
                 color: hasCursor ? root.selectedBackground : "transparent"
+                border.width: hasCursor ? 1 : 0
+                border.color: root.selectedBorder
+                readonly property color teinte: root.teinte(Recherche.genre(nom))
 
                 // L'icône du genre, sur une pastille.
                 Rectangle {
@@ -842,13 +866,12 @@ Item {
                   width: root.rowHeight - Style.space(14)
                   height: width
                   radius: Math.min(Style.space(6), root.cornerRadius)
-                  color: row.hasCursor ? Util.alpha(row.encre, 0.14) : root.voile
+                  color: Util.alpha(row.teinte, row.hasCursor ? 0.22 : 0.12)
                   Text {
                     textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: row.glyphe
-                    color: row.encre
-                    opacity: row.hasCursor ? 1 : 0.75
+                    color: row.teinte
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.heading
                   }
@@ -979,6 +1002,7 @@ Item {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.bottom: parent.bottom
+              anchors.margins: Style.spacing.xl
               spacing: Style.space(5)
 
               Texte {
@@ -995,15 +1019,29 @@ Item {
               Detail { titre: strings.t("detail.modified"); valeur: root.selection ? root.dateLisible(root.selection.date) : "" }
             }
 
+            // La fiche du fichier, dans son encadré.
+            Rectangle {
+              id: fiche
+              anchors.fill: details
+              anchors.margins: -Style.spacing.xl
+              z: -1
+              radius: root.cornerRadius
+              color: root.voile
+              border.width: 1
+              border.color: root.trait
+            }
+
             Rectangle {
               id: scene
               anchors.top: parent.top
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.bottom: details.top
-              anchors.bottomMargin: Style.spacing.xxl
+              anchors.bottom: fiche.top
+              anchors.bottomMargin: Style.spacing.xl
               radius: root.cornerRadius
               color: root.voile
+              border.width: 1
+              border.color: root.trait
 
               Image {
                 id: thumbnail
@@ -1059,8 +1097,8 @@ Item {
                   textFormat: Text.PlainText
                   anchors.horizontalCenter: parent.horizontalCenter
                   text: Recherche.icone(root.genreSelection)
-                  color: root.audioEnLecture ? root.accent : root.foreground
-                  opacity: root.audioEnLecture ? 1 : 0.4
+                  color: root.audioEnLecture ? root.accent : root.teinte(root.genreSelection)
+                  opacity: root.audioEnLecture ? 1 : 0.6
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.displayLarge * 2
                 }
@@ -1138,7 +1176,7 @@ Item {
               radius: root.cornerRadius
               color: root.background
               border.width: 1
-              border.color: Util.alpha(root.foreground, 0.28)
+              border.color: root.selectedBorder
 
               MouseArea { anchors.fill: parent; onClicked: {} }
 
@@ -1196,6 +1234,8 @@ Item {
                     height: Style.font.title + Style.spacing.controlPaddingY * 2 + Style.space(2)
                     radius: root.cornerRadius
                     color: active ? root.selectedBackground : "transparent"
+                    border.width: active ? 1 : 0
+                    border.color: root.selectedBorder
 
                     Texte {
                       anchors.fill: parent
