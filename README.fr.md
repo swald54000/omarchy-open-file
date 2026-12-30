@@ -14,7 +14,7 @@ ouvre à la place son dossier dans Files.
   La liste est lue à l'ouverture du panneau et filtrée en mémoire : aucune limite de
   nombre.
 - Cherche aussi **dans les fichiers** : texte et code, PDF, documents bureautiques (ODF et
-  OOXML) et texte des images (OCR). Les fichiers trouvés par leur contenu viennent après
+  OOXML), texte des images et des PDF numérisés (OCR). Les fichiers trouvés par leur contenu viennent après
   ceux trouvés par leur nom, avec le passage sur la seconde ligne. Voir
   [Index du contenu](#index-du-contenu).
 - **Pardonne les fautes de frappe** : un mot introuvable tel quel est repris avec une faute
@@ -24,7 +24,8 @@ ouvre à la place son dossier dans Files.
   groupe, d'autant plus haut qu'ils sont ouverts souvent et récemment (une ouverture perd
   la moitié de son poids tous les 30 jours).
 - Classement : les noms qui **commencent par** le texte tapé, puis ceux qui le
-  contiennent, puis les fichiers trouvés par le nom de leur dossier, puis ceux trouvés
+  contiennent, puis les fichiers trouvés par leur contenu, puis ceux dont seul le dossier
+  répond, puis ceux trouvés
   malgré une faute de frappe ; dans chaque groupe, les fichiers utilisés d'abord, puis du
   plus récent au plus ancien.
 - Ni la casse ni les accents ne comptent (`evenement` trouve `Événement.odt`). Plusieurs
@@ -200,10 +201,16 @@ la machine.
   les documents bureautiques, puis les images une à une (OCR, quelques minutes pour
   quelques centaines d'images). La recherche fonctionne pendant ce temps, sur ce qui est
   déjà lu, fichiers les plus récents d'abord.
-- Ce qui est lu : le premier méga-octet des fichiers texte, les 200 premières pages des
-  PDF, les documents ODF et OOXML, et les images de 20 ko et plus (JPEG, PNG, WebP, TIFF,
+- Ce qui est lu : le premier méga-octet des fichiers texte, les PDF (3 000 pages et
+  8 Mo de texte au plus), les documents ODF et OOXML, et les images de 20 ko et plus (JPEG, PNG, WebP, TIFF,
   BMP) en français et en anglais quand les paquets de langue sont installés. Installer un
-  paquet plus tard fait relire les images.
+  paquet plus tard fait relire les images et les PDF.
+- Un PDF numérisé n'a pas de texte : ses pages sans texte sont lues par OCR, 100 par fichier
+  au plus, après tous les autres documents. Comptez une à trois secondes par page.
+- Chaque mot doit figurer dans le texte ou dans le chemin du fichier, et un au moins dans le
+  texte : `durand remise` trouve le mot « remise » dans un devis du dossier Durand. Les 200
+  meilleures réponses sont données. Les langues écrites sans espaces ne sont pas découpées
+  en mots.
 - Les mêmes dossiers sont ignorés que pour la liste (dossiers cachés, `node_modules`…,
   votre fichier `exclude`).
 - PDF, archives et images sont décodés dans le même bac à sable que les miniatures (pas de

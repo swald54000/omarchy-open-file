@@ -5,6 +5,7 @@
 // Minuscules sans accents : « Événement » et « evenement » se trouvent l'un l'autre.
 function normaliser(texte) {
   return String(texte || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/œ/g, "oe").replace(/æ/g, "ae")
 }
 
 // Une ligne par fichier : date (secondes) TAB taille (octets) TAB nom TAB dossier (« ~ » ou « ~/… »),
@@ -127,6 +128,8 @@ function voisins(mot, entrees) {
   return proches
 }
 
+// « place » est le nombre de lignes trouvées par leur nom : les fichiers trouvés par leur
+// contenu s'insèrent là, avant ceux dont seul le dossier répond (voir fusionner).
 // Fichiers correspondant à la recherche, limités à « limite » lignes ; « total » compte tous
 // ceux qui correspondent. Chaque mot doit figurer dans le nom ou le dossier. Classement : les
 // noms qui commencent par le premier mot, puis ceux qui le contiennent, puis ceux trouvés par
@@ -179,14 +182,21 @@ function filtrer(entrees, recherche, limite, scores) {
     }
     if (!garde) continue
     total++
-    var place = e.cleNom.indexOf(mots[0])
-    var rang = pardonne ? 3 : place === 0 ? 0 : place > 0 ? 1 : 2
+    var rang = pardonne ? 3 : e.cleNom.indexOf(mots[0]) === 0 ? 0 : dansLeNom(e, mots) ? 1 : 2
     if (aDesNotes && notes[cle(e)] > 0) utilises[rang].push(e)
     else if (groupes[rang].length < limite) groupes[rang].push(e)
   }
-  var lignes = []
-  for (k = 0; k < 4; k++) lignes = lignes.concat(parUsage(utilises[k], notes), groupes[k])
-  return { lignes: lignes.slice(0, limite), total: total }
+  var lignes = [], place = 0
+  for (k = 0; k < 4; k++) {
+    lignes = lignes.concat(parUsage(utilises[k], notes), groupes[k])
+    if (k === 1) place = Math.min(limite, lignes.length)
+  }
+  return { lignes: lignes.slice(0, limite), total: total, place: place }
+}
+
+// Vrai si un des mots figure dans le nom de l'entrée, et pas seulement dans son dossier.
+function dansLeNom(entree, mots) {
+  return mots.some(function(m) { return entree.cleNom.indexOf(m) >= 0 })
 }
 
 // Clé d'une entrée dans les scores d'usage et l'index du contenu : dossier (« ~/… ») et nom.
@@ -428,15 +438,20 @@ function indexer(entrees) {
   return parCle
 }
 
-// Ajoute aux fichiers trouvés par leur nom (« lignesNom ») ceux que l'index a trouvés par
-// leur contenu. « texte » est la sortie de « index.sh --search » : une première ligne
-// « # TAB fichiers restant à indexer », puis « nom TAB dossier TAB extrait ». Un fichier déjà
-// présent, ou absent de la liste (« parCle », voir indexer : l'index peut être en retard sur
-// le disque), n'est pas ajouté. Les lignes ajoutées sont des copies portant l'extrait.
-function fusionner(lignesNom, texte, parCle, limite) {
-  var lignes = lignesNom.slice(0, limite)
-  var presents = {}, restants = 0, ajoutes = 0, i
-  for (i = 0; i < lignes.length; i++) presents[cle(lignes[i])] = true
+// Ajoute aux fichiers trouvés par leur nom ou leur dossier (« lignesNom ») ceux que l'index a
+// trouvés par leur contenu, « limite » au plus, à partir du rang « place » (la fin s'il n'est
+// pas donné). « texte » est la sortie de « index.sh --search » : une première ligne « # TAB
+// fichiers restant à indexer », puis « nom TAB dossier TAB extrait ». Un fichier déjà présent
+// avant « place », ou absent de la liste (« parCle », voir indexer : l'index peut être en
+// retard sur le disque), n'est pas ajouté ; un fichier présent après y est remplacé par sa
+// ligne avec extrait, qui en dit plus. « inseres » compte les lignes placées, « ajoutes »
+// celles qui n'étaient pas déjà là. Les lignes placées sont des copies portant l'extrait.
+function fusionner(lignesNom, texte, parCle, limite, place) {
+  var debut = place === undefined ? lignesNom.length : Math.min(place, lignesNom.length)
+  var avant = lignesNom.slice(0, debut), apres = lignesNom.slice(debut)
+  var presents = {}, ensuite = {}, places = [], restants = 0, ajoutes = 0, i
+  for (i = 0; i < avant.length; i++) presents[cle(avant[i])] = true
+  for (i = 0; i < apres.length; i++) ensuite[cle(apres[i])] = true
 
   var recues = String(texte || "").split("\n")
   for (i = 0; i < recues.length; i++) {
@@ -445,16 +460,17 @@ function fusionner(lignesNom, texte, parCle, limite) {
       restants = parseInt(champs[1], 10) || 0
       continue
     }
-    if (champs.length !== 3 || lignes.length >= limite) continue
+    if (champs.length !== 3 || places.length >= limite) continue
     var nom = champs[1] + "/" + champs[0]
     var e = parCle[nom]
     if (!e || presents[nom]) continue
     presents[nom] = true
-    lignes.push({ date: e.date, taille: e.taille, nom: e.nom, dossier: e.dossier,
+    places.push({ date: e.date, taille: e.taille, nom: e.nom, dossier: e.dossier,
       cleNom: e.cleNom, cleDossier: e.cleDossier, extrait: champs[2] })
-    ajoutes++
+    if (!ensuite[nom]) ajoutes++
   }
-  return { lignes: lignes, restants: restants, ajoutes: ajoutes }
+  var reste = apres.filter(function(e) { return !presents[cle(e)] })
+  return { lignes: avant.concat(places, reste), restants: restants, ajoutes: ajoutes, inseres: places.length, place: debut }
 }
 
 // Documents bureautiques dont le volet d'aperçu montre le texte, sans mise en forme.
@@ -528,11 +544,15 @@ function apercuMarkdown(texte, lignesMax) {
 
 // Groupe d'une ligne de la liste, pour ses intertitres. Sans recherche : les fichiers déjà
 // ouverts d'ici (« habitues »), puis les autres, du plus récent au plus ancien (« recents »).
-// Avec une recherche : trouvés par leur nom ou leur dossier (« nom »), ou par leur contenu
-// (« contenu », ceux qui portent un extrait).
+// Avec une recherche : trouvés par leur nom (« nom »), par leur contenu (« contenu », ceux qui
+// portent un extrait), par leur seul dossier (« dossier »), ou malgré une faute (« proche »).
 function groupe(entree, recherche, scores) {
   if (entree.extrait) return "contenu"
-  if (normaliser(recherche).split(/\s+/).filter(function(m) { return m }).length > 0) return "nom"
+  var mots = normaliser(recherche).split(/\s+/).filter(function(m) { return m })
+  if (mots.length > 0) {
+    if (!mots.every(function(m) { return entree.cleNom.indexOf(m) >= 0 || entree.cleDossier.indexOf(m) >= 0 })) return "proche"
+    return dansLeNom(entree, mots) ? "nom" : "dossier"
+  }
   return scores && scores[cle(entree)] > 0 ? "habitues" : "recents"
 }
 

@@ -87,6 +87,42 @@ if command -v magick >/dev/null && command -v tesseract >/dev/null &&
   magick -size 60x20 xc:white -fill black -pointsize 12 -annotate +2+14 "girafe" "$maison/Documents/icone.png" 2>/dev/null
 fi
 
+# PDF numérisé, PDF mêlant une page de texte et une page numérisée, PDF de 230 pages.
+echo "Le cachalot remonte l'avocat du rendez-vous ; un ﬁlament, un cœur." >"$maison/Documents/mots.md"
+mkdir -p "$maison/Documents/Zanzibar"
+echo "Compte rendu avec le mot pangolin." >"$maison/Documents/Zanzibar/reunion.txt"
+pdf_ocr=non
+if [[ $ocr == oui ]] && command -v pdftoppm >/dev/null && command -v pdfunite >/dev/null; then
+  page() { magick -size 1240x1754 xc:white -fill black -pointsize 90 -gravity center -annotate 0 "$1" -density 150 "$2"; }
+  page "Decision numerisee\nkangourou" "$maison/Documents/numerise.pdf"
+  page "Annexe signee\nchameau" "$maison/scan2.pdf"
+  { for ((n = 1; n <= 30; n++)); do echo "ligne ordinaire du courrier $n avec le mot albatros"; done; } >"$maison/t.txt"
+  python3 - "$maison/texte.pdf" "$maison/Documents/long.pdf" <<'PY'
+import sys
+def pdf(chemin, pages):
+    objets = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    refs = []
+    for texte in pages:
+        flux = "BT /F1 9 Tf 20 700 Td 12 TL " + " ".join(f"({l}) Tj T*" for l in texte) + " ET"
+        objets.append(f"<< /Length {len(flux)} >>\nstream\n{flux}\nendstream")
+        objets.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {len(objets)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
+        refs.append(f"{len(objets)} 0 R")
+    objets[1] = f"<< /Type /Pages /Kids [{' '.join(refs)}] /Count {len(refs)} >>"
+    s, places = "%PDF-1.4\n", []
+    for i, o in enumerate(objets, 1):
+        places.append(len(s)); s += f"{i} 0 obj\n{o}\nendobj\n"
+    x = len(s)
+    s += f"xref\n0 {len(objets)+1}\n0000000000 65535 f \n" + "".join(f"{p:010d} 00000 n \n" for p in places)
+    s += f"trailer << /Root 1 0 R /Size {len(objets)+1} >>\nstartxref\n{x}\n%%EOF\n"
+    open(chemin, "w").write(s)
+corps = [f"ligne ordinaire du courrier numero {n}, avec le mot albatros" for n in range(20)]
+pdf(sys.argv[1], [corps])
+pdf(sys.argv[2], [corps] * 229 + [corps + ["la derniere page parle du narval"]])
+PY
+  pdfunite "$maison/texte.pdf" "$maison/scan2.pdf" "$maison/Documents/mixte.pdf" && pdf_ocr=oui
+  rm -f "$maison/scan2.pdf" "$maison/texte.pdf" "$maison/t.txt"
+fi
+
 debut=$(date +%s)
 "$script" --update
 code=$?
@@ -214,6 +250,44 @@ for outil in bash dirname; do ln -s "$(command -v "$outil")" "$sans/$outil"; don
 XDG_CACHE_HOME="$maison/.cache-vide" PATH="$sans" "$script" --update
 code=$?
 verifier "sans sqlite3 : code 0, pas de base" test "$code" -eq 0 -a ! -e "$maison/.cache-vide/swald.files/index"
+if [[ $pdf_ocr == oui ]]; then
+  verifier "PDF numérisé : lu par OCR" test "$(s kangourou | tail -n +2 | cut -f1)" = "numerise.pdf"
+  verifier "PDF mixte : sa page numérisée est lue" test "$(s chameau | tail -n +2 | cut -f1)" = "mixte.pdf"
+  verifier "PDF mixte : sa page de texte est gardée" test "$(s albatros chameau | tail -n +2 | cut -f1)" = "mixte.pdf"
+  verifier "PDF de 230 pages : lu jusqu'au bout" test "$(s narval | tail -n +2 | cut -f1)" = "long.pdf"
+  verifier "PDF : plus rien en attente, pas de dossier de travail" test "$(s narval | head -n 1)$(ls -A "$(dirname "$base")" | grep -c extraits)" = $'#\t00'
+fi
+for recherche in "l'avocat" "l’avocat" "rendez-vous" "filament" "coeur" "avoc"; do
+  verifier "search : « $recherche »" test "$(s "$recherche" | tail -n +2 | cut -f1)" = "mots.md"
+done
+{ yes "remplissage banal" | head -c 400000; echo; echo "Voici le Désenclavement attendu."; yes "suite banale" | head -c 400000; } >"$maison/Documents/livre.txt"
+"$script" --update
+verifier "search : long texte, extrait pris autour du mot accentué" grep -q "Voici le Désenclavement attendu" <<<"$(s desenclavement)"
+verifier "search : début de mot très courant dans un long texte, réponse en moins de 3 s" test "$(debut=$(date +%s%N); s ban >/dev/null; echo $((($(date +%s%N) - debut) / 1000000)))" -lt 3000
+verifier "search : les mots d'une expression doivent se suivre" test "$(s "avocat-cachalot" | wc -l)" -eq 1
+verifier "search : un mot dans le dossier, l'autre dans le texte" test "$(s zanzibar pangolin | tail -n +2 | cut -f1)" = "reunion.txt"
+verifier "search : le dossier seul ne suffit pas" test "$(s zanzibar | wc -l)" -eq 1
+
+# Une autre connexion tient la base trois secondes : la mise à jour attend et va au bout.
+echo "Le tapir arrive pendant le verrou." >"$maison/Documents/verrou.txt"
+{ echo "BEGIN IMMEDIATE;"; sleep 3; echo "COMMIT;"; } | sqlite3 "$base" &
+sleep 0.5
+"$script" --update
+verifier "update : base occupée → attend, sans abandonner" test "$(s tapir | tail -n +2 | cut -f1)" = "verrou.txt"
+wait
+
+# Index d'une version précédente : repris sans perdre le texte déjà lu.
+cp "$base" "$maison/avant.db"
+sqlite3 "$base" "DROP TABLE mots; CREATE VIRTUAL TABLE v USING fts5(contenu, tokenize = \"unicode61 remove_diacritics 2\");
+  INSERT INTO v(rowid, contenu) SELECT rowid, contenu FROM textes; DROP TABLE textes; ALTER TABLE v RENAME TO textes;
+  CREATE VIRTUAL TABLE mots USING fts5vocab(textes, 'row'); UPDATE textes SET contenu = contenu || ' temoindereprise' WHERE rowid = (SELECT id FROM fichiers WHERE nom = 'mots.md')"
+verifier "ancien index : la recherche répond encore" test "$(s cachalot | tail -n +2 | cut -f1)" = "mots.md"
+"$script" --update
+verifier "ancien index : repris, texte non relu" test "$(s temoindereprise | tail -n +2 | cut -f1)" = "mots.md"
+verifier "ancien index : chemins ajoutés" test "$(s zanzibar pangolin | tail -n +2 | cut -f1)" = "reunion.txt"
+[[ $pdf_ocr == oui ]] && verifier "ancien index : PDF relus, OCR compris" test "$(s chameau | tail -n +2 | cut -f1)" = "mixte.pdf"
+cp "$maison/avant.db" "$base"
+
 verifier "search-in : injection dans les extensions → ignorée, pas d'erreur" test "$("$script" --search-in "x') OR 1=1 --" "" pivoine | wc -l)" -ge 1
 verifier "search-in : la bonne extension garde les réponses, une autre les écarte" test "$(
   nom=$(s pivoine | sed -n '2p' | cut -f1)

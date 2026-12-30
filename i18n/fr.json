@@ -86,5 +86,7 @@
   "key.zoom": "Agrandir",
   "key.page": "Page",
   "large.page": "page %1 sur %2",
-  "large.none": "Pas d'aperçu en grand pour ce fichier : seulement les PDF et les images."
+  "large.none": "Pas d'aperçu en grand pour ce fichier : seulement les PDF et les images.",
+  "group.dossier": "Par le nom du dossier",
+  "group.proche": "Orthographe proche"
 }

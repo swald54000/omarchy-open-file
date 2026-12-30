@@ -11,7 +11,7 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
 - Searches **every file in your home folder** by name, on each keystroke. The file list is
   read when the panel opens and filtered in memory, so there is no result limit.
 - Searches **inside the files** too: text and code, PDFs, office documents (ODF and
-  OOXML) and the text of images (OCR). Files found by what they contain come after those
+  OOXML), the text of images and of scanned PDFs (OCR). Files found by what they contain come after those
   found by name, with the matching passage on the second line. See [Content index](#content-index).
 - **Forgives typos**: a word found nowhere as typed is retried with one mistake allowed
   (4 to 7 letters) or two (8 letters and more), in names and in contents: `factrue` finds
@@ -20,7 +20,7 @@ preview, press Enter, and the file opens in its default application. Ctrl+Enter 
   more often and the more recently the higher (an opening loses half its weight every
   30 days).
 - Ranking: names that **start with** what you typed come first, then names that contain it,
-  then files found through their folder name, then those found despite a typo; inside each
+  then files found by their content, then those only their folder answers for, then those found despite a typo; inside each
   group, the files you use first, then the most recent.
 - Case and accents are ignored (`evenement` finds `Événement.odt`). Several words narrow
   the search and may match the folder (`img downloads`).
@@ -173,10 +173,15 @@ To search inside files, the plugin keeps the text of your documents in a SQLite 
 - The first update reads everything once: a few minutes for text, PDFs and office
   documents, then the images one by one (OCR, a few minutes for some hundreds of images).
   The search works meanwhile, on what is already read, most recent files first.
-- What is read: the first megabyte of text files, the first 200 pages of PDFs, ODF and
+- What is read: the first megabyte of text files, PDFs (up to 3,000 pages and 8 MB of text), ODF and
   OOXML documents, and images of 20 kB and more (JPEG, PNG, WebP, TIFF, BMP) in French
   and English when the language packs are installed. Installing a pack later makes the
-  images be read again.
+  images and PDFs be read again.
+- A scanned PDF has no text: its pages without text are read by OCR, up to 100 per file, after
+  all the other documents. Allow one to three seconds per page.
+- Each word must be in the text or in the file's path, and at least one in the text: `durand
+  discount` finds the word “discount” in a quote from the Durand folder. The 200 best answers
+  are given. Languages written without spaces are not split into words.
 - The same folders are skipped as for the list (hidden folders, `node_modules`…, your
   `exclude` file).
 - PDFs, archives and images are decoded in the same sandbox as the thumbnails (no network,

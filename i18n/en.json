@@ -86,5 +86,7 @@
   "key.zoom": "Enlarge",
   "key.page": "Page",
   "large.page": "page %1 of %2",
-  "large.none": "No large preview for this file: PDFs and images only."
+  "large.none": "No large preview for this file: PDFs and images only.",
+  "group.dossier": "By folder name",
+  "group.proche": "Similar spelling"
 }

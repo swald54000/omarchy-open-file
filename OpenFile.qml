@@ -37,6 +37,8 @@ Item {
   property bool listeLue: false
   property var lignes: []
   property int total: 0
+  // Rang où s'insèrent les fichiers trouvés par leur contenu (voir Recherche.fusionner).
+  property int placeContenu: 0
   // Scores d'usage (fichiers déjà ouverts d'ici) et entrées rangées par clé, pour l'index.
   property var scores: ({})
   property var parCle: ({})
@@ -274,6 +276,7 @@ Item {
     var resultat = Recherche.filtrer(root.entreesVues, root.filterText, root.limite, root.scoresVus)
     root.lignes = resultat.lignes
     root.total = resultat.total
+    root.placeContenu = resultat.place === undefined ? resultat.lignes.length : resultat.place
 
     displayModel.clear()
     for (var i = 0; i < resultat.lignes.length; i++) {
@@ -311,21 +314,26 @@ Item {
     contenu.running = true
   }
 
-  // Les fichiers trouvés par leur contenu s'ajoutent après les autres, sans toucher à la
-  // sélection. Une réponse arrivée après un changement de recherche n'est pas affichée.
+  // Les fichiers trouvés par leur contenu s'insèrent après ceux trouvés par leur nom. Le
+  // fichier choisi le reste, sauf si l'on n'a pas encore bougé de la première ligne : c'est
+  // alors la meilleure réponse qui est proposée. Une réponse arrivée après un changement de
+  // recherche n'est pas affichée.
   function contenuRecu(texte) {
     if (!root.opened || root.contenuPour !== root.filtre + "\n" + root.filterText) return
-    var avant = root.lignes.length
-    var resultat = Recherche.fusionner(root.lignes, texte, root.parCle, root.limite)
+    var resultat = Recherche.fusionner(root.lignes, texte, root.parCle, root.limite, root.placeContenu)
     root.restants = resultat.restants
-    if (resultat.ajoutes === 0) return
-    for (var i = avant; i < resultat.lignes.length; i++) {
-      var e = resultat.lignes[i]
-      displayModel.append(root.ligne(e))
-    }
+    if (resultat.inseres === 0) return
+    var choisi = root.selectedIndex > 0 && root.selection ? Recherche.cle(root.selection) : ""
+    if (displayModel.count > resultat.place) displayModel.remove(resultat.place, displayModel.count - resultat.place)
+    for (var i = resultat.place; i < resultat.lignes.length; i++) displayModel.append(root.ligne(resultat.lignes[i]))
     root.lignes = resultat.lignes
     root.total += resultat.ajoutes
-    root.reselectionner(avant)
+    if (choisi !== "") {
+      for (i = 0; i < root.lignes.length; i++) if (Recherche.cle(root.lignes[i]) === choisi) break
+      root.selectedIndex = i < root.lignes.length ? i : 0
+    }
+    root.reselectionner(0)
+    resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
   }
 
   // Remet la sélection sur le fichier qui vient d'être touché, à partir de la ligne « debut ».

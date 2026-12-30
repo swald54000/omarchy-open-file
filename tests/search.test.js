@@ -413,6 +413,21 @@ test('actionIA : les actions sur le fichier ne passent pas par l\'IA', () => {
   assert.deepEqual(Array.from(R.actions('pdf')).filter((a) => !R.actionIA(a)), ['copier', 'nommer', 'deplacer', 'corbeille'])
 })
 
+test('fusionner : le contenu passe avant les dossiers, même quand ils remplissent la liste', () => {
+  const es = R.lire(['3\t1\tstationnement.md\t~', ...Array.from({ length: 300 }, (_, i) => `2\t1\tf${i}.txt\t~/Stationnement`), '1\t1\tarret.pdf\t~/Autre'].join('\n'))
+  const parNom = R.filtrer(es, 'stationnement', 200, {})
+  assert.equal(parNom.place, 1)
+  const sortie = '#\t0\narret.pdf\t~/Autre\tle stationnement\nf7.txt\t~/Stationnement\tau stationnement\nstationnement.md\t~\tx\n'
+  const r = R.fusionner(parNom.lignes, sortie, R.indexer(es), 200, parNom.place)
+  assert.deepEqual(Array.from(r.lignes.slice(0, 4)).map((e) => e.nom), ['stationnement.md', 'arret.pdf', 'f7.txt', 'f0.txt'])
+  assert.equal(r.ajoutes, 1)
+  assert.equal(r.inseres, 2)
+  assert.equal(r.lignes.filter((e) => e.nom === 'f7.txt').length, 1)
+  const g = (e) => R.groupe(e, 'stationnement', {})
+  assert.deepEqual(Array.from(r.lignes.slice(0, 4)).map(g), ['nom', 'contenu', 'contenu', 'dossier'])
+  assert.equal(R.groupe(es[0], 'stationement', {}), 'proche')
+})
+
 test('parFiltre et critere : extensions sans égard à la casse, sept jours', () => {
   const jour = 86400, m = 100 * jour
   const es = R.lire([`${m}\t1\tA.PDF\t~`, `${m - 6 * jour}\t1\tb.md\t~`, `${m - 8 * jour}\t1\tpdf\t~`, `${m - 9 * jour}\t1\tc.docx\t~`].join('\n'))
